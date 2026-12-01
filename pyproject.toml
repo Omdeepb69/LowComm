@@ -1,0 +1,53 @@
+[project]
+name = "lowcomm"
+version = "0.1.0"
+description = "Low-communication (DiLoCo-style) training across heterogeneous, unreliable GPUs."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Omdeep Borkar", email = "omdeeborkar@gmail.com" }]
+requires-python = ">=3.11"
+dependencies = ["torch>=2.5", "numpy>=1.26", "psutil>=5.9"]
+
+[project.optional-dependencies]
+inference = ["transformers>=4.56"]
+# Only the coordinator needs it, to generate a self-signed certificate.
+tls = ["cryptography>=42"]
+
+[project.scripts]
+lowcomm = "lowcomm.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13", "transformers>=4.56", "types-psutil", "cryptography>=42"]
+
+# Local dev and CI have no GPU: pin the CPU-only torch build. GPU workers on
+# Kaggle/Colab use their preinstalled CUDA torch and must not `uv sync`.
+[tool.uv.sources]
+# macOS wheels (incl. Apple-GPU support) come from PyPI itself.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["uv_build>=0.10.8,<0.11.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+# torch and transformers leave some methods (e.g. Tensor.backward) unannotated.
+untyped_calls_exclude = ["torch", "transformers"]

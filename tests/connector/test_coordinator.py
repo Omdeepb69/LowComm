@@ -1,0 +1,234 @@
+import pytest
+
+from lowcomm.connector.coordinator import (
+    Assignment,
+    Coordinator,
+    CoordinatorConfig,
+    TaskState,
+)
+from lowcomm.connector.errors import (
+    StaleLease,
+    TaskNotDone,
+    UnknownLease,
+    UnknownNode,
+    UnknownTask,
+)
+
+TTL = 10.0
+GPU = {"gpu_count": 1.0, "gpu_vram_bytes": 16e9}
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def coord(clock: FakeClock) -> Coordinator:
+    return Coordinator(CoordinatorConfig(lease_ttl=TTL, max_attempts=2), clock=clock)
+
+
+def register(coord: Coordinator, kinds: tuple[str, ...] = ("echo",)) -> str:
+    return coord.register(GPU, kinds).node_id
+
+
+def acquire(coord: Coordinator, node: str) -> Assignment:
+    assignment = coord.acquire(node)
+    assert assignment is not None
+    return assignment
+
+
+def test_task_runs_and_returns_its_result(coord: Coordinator) -> None:
+    node = register(coord)
+    task = coord.submit("echo", b"hello", {})
+
+    lease = acquire(coord, node)
+    assert (lease.task_id, lease.kind, lease.payload) == (task, "echo", b"hello")
+    assert coord.status(task).state is TaskState.LEASED
+
+    coord.complete(lease.lease_id, b"HELLO")
+    assert coord.status(task).state is TaskState.DONE
+    assert coord.result(task) == b"HELLO"
+
+
+def test_tasks_are_handed_out_oldest_first(coord: Coordinator) -> None:
+    node = register(coord)
+    first, second = coord.submit("echo", b"1", {}), coord.submit("echo", b"2", {})
+    assert acquire(coord, node).task_id == first
+    assert acquire(coord, node).task_id == second
+    assert coord.acquire(node) is None
+
+
+def test_node_only_gets_tasks_it_can_run(coord: Coordinator) -> None:
+    small = coord.register({"gpu_vram_bytes": 8e9}, ["echo"]).node_id
+    big = coord.register({"gpu_vram_bytes": 24e9}, ["echo"]).node_id
+    other_kind = coord.register({"gpu_vram_bytes": 24e9}, ["infer"]).node_id
+    task = coord.submit("echo", b"", {"gpu_vram_bytes": 16e9})
+
+    assert coord.acquire(small) is None
+    assert coord.acquire(other_kind) is None
+    assert acquire(coord, big).task_id == task
+
+
+def test_missing_capability_does_not_satisfy_a_requirement(coord: Coordinator) -> None:
+    node = coord.register({}, ["echo"]).node_id
+    coord.submit("echo", b"", {"gpu_count": 1})
+    assert coord.acquire(node) is None
+
+
+def test_unrenewed_lease_expires_and_task_goes_to_another_node(
+    coord: Coordinator, clock: FakeClock
+) -> None:
+    dead, alive = register(coord), register(coord)
+    task = coord.submit("echo", b"x", {})
+    stale = acquire(coord, dead)
+
+    clock.now = TTL - 1
+    coord.heartbeat(alive, [])
+    clock.now = TTL
+    retry = acquire(coord, alive)
+
+    assert retry.task_id == task
+    assert coord.status(task).attempts == 2
+    with pytest.raises(StaleLease):
+        coord.complete(stale.lease_id, b"late")
+    coord.complete(retry.lease_id, b"ok")
+    assert coord.result(task) == b"ok"
+
+
+def test_heartbeat_renews_only_the_leases_it_names(coord: Coordinator, clock: FakeClock) -> None:
+    node = register(coord)
+    named_task, orphan_task = coord.submit("echo", b"", {}), coord.submit("echo", b"", {})
+    named = acquire(coord, node)
+    acquire(coord, node)  # imagine this response was lost: the node never learns the lease
+
+    clock.now = TTL - 1
+    assert coord.heartbeat(node, [named.lease_id]) == frozenset()
+    clock.now = TTL
+
+    assert coord.status(named_task).state is TaskState.LEASED
+    assert coord.status(orphan_task).state is TaskState.PENDING
+
+
+def test_heartbeat_reports_leases_the_node_no_longer_holds(
+    coord: Coordinator, clock: FakeClock
+) -> None:
+    node, thief = register(coord), register(coord)
+    coord.submit("echo", b"", {})
+    lease = acquire(coord, node)
+    clock.now = TTL - 1
+    coord.heartbeat(thief, [])
+    clock.now = TTL
+    thief_lease = acquire(coord, thief)
+
+    node = register(coord)
+    lost = coord.heartbeat(node, [lease.lease_id, thief_lease.lease_id, "never-existed"])
+
+    assert lost == {lease.lease_id, thief_lease.lease_id, "never-existed"}
+    assert coord.status(thief_lease.task_id).state is TaskState.LEASED
+
+
+def test_expiry_is_enforced_without_any_sweep(coord: Coordinator, clock: FakeClock) -> None:
+    node = register(coord)
+    coord.submit("echo", b"", {})
+    lease = acquire(coord, node)
+
+    clock.now = TTL
+    with pytest.raises(StaleLease):
+        coord.complete(lease.lease_id, b"too late")
+
+
+def test_complete_is_idempotent(coord: Coordinator) -> None:
+    node = register(coord)
+    task = coord.submit("echo", b"", {})
+    lease = acquire(coord, node)
+
+    coord.complete(lease.lease_id, b"first")
+    coord.complete(lease.lease_id, b"retry after lost ack")
+
+    assert coord.result(task) == b"first"
+    assert coord.status(task).attempts == 1
+
+
+def test_failed_task_is_retried_until_max_attempts(coord: Coordinator) -> None:
+    node = register(coord)
+    task = coord.submit("echo", b"", {})
+
+    coord.fail(acquire(coord, node).lease_id, "boom 1")
+    assert coord.status(task).state is TaskState.PENDING
+
+    last = acquire(coord, node)
+    coord.fail(last.lease_id, "boom 2")
+    coord.fail(last.lease_id, "duplicate report")
+
+    status = coord.status(task)
+    assert (status.state, status.attempts, status.error) == (TaskState.FAILED, 2, "boom 2")
+    assert coord.acquire(node) is None
+
+
+def test_expiry_counts_as_an_attempt(coord: Coordinator, clock: FakeClock) -> None:
+    task = coord.submit("echo", b"", {})
+    for _ in range(2):
+        node = register(coord)
+        acquire(coord, node)
+        clock.now += TTL
+
+    status = coord.status(task)
+    assert (status.state, status.error) == (TaskState.FAILED, "lease expired")
+
+
+def test_cannot_fail_a_completed_lease(coord: Coordinator) -> None:
+    node = register(coord)
+    coord.submit("echo", b"", {})
+    lease = acquire(coord, node)
+    coord.complete(lease.lease_id, b"done")
+    with pytest.raises(StaleLease):
+        coord.fail(lease.lease_id, "changed my mind")
+
+
+def test_silent_node_is_forgotten(coord: Coordinator, clock: FakeClock) -> None:
+    node = register(coord)
+    clock.now = TTL
+    with pytest.raises(UnknownNode):
+        coord.acquire(node)
+    with pytest.raises(UnknownNode):
+        coord.heartbeat(node, [])
+
+
+def test_unknown_ids_are_rejected(coord: Coordinator) -> None:
+    with pytest.raises(UnknownLease):
+        coord.complete("nope", b"")
+    with pytest.raises(UnknownTask):
+        coord.status("nope")
+
+
+def test_result_of_unfinished_task_is_an_error(coord: Coordinator) -> None:
+    task = coord.submit("echo", b"", {})
+    with pytest.raises(TaskNotDone):
+        coord.result(task)
+
+
+@pytest.mark.parametrize(("ttl", "attempts"), [(0.0, 1), (-1.0, 1), (1.0, 0)])
+def test_config_rejects_invalid_values(ttl: float, attempts: int) -> None:
+    with pytest.raises(ValueError):
+        CoordinatorConfig(lease_ttl=ttl, max_attempts=attempts)
+
+
+def test_stats_count_nodes_and_tasks_by_state(coord: Coordinator, clock: FakeClock) -> None:
+    node = register(coord)
+    done, _pending = coord.submit("echo", b"", {}), coord.submit("echo", b"", {})
+    lease = acquire(coord, node)
+    assert lease.task_id == done
+    coord.complete(lease.lease_id, b"")
+
+    assert coord.stats() == {"nodes": 1, "pending": 1, "leased": 0, "done": 1, "failed": 0}
+    clock.now = TTL
+    assert coord.stats()["nodes"] == 0

@@ -1,0 +1,37 @@
+# Python build artifacts and tool caches
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Run outputs: logs, checkpoints, manifests. Never committed (PROJECT_CONTEXT §4.9).
+runs/
+*.log
+*.jsonl
+
+# Secrets. lowcomm keeps its own under ~/.lowcomm, but copies made into the
+# project (to test, or to hand to a notebook) must never be committed.
+.lowcomm/
+rooms.json
+*.pem
+*.key
+*code*.txt
+.env
+.env.*
+
+# Private planning notes (contains a frank review of a previous project).
+PROJECT_CONTEXT.md
+
+# Local editor, OS and Claude Code settings
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
