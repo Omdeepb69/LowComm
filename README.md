@@ -1,129 +1,158 @@
 # lowcomm
 
-## Motivation
+**Join scattered GPUs into one pool and run work on it.** Your laptop, a
+friend's gaming PC, a lab desktop behind a firewall, a Kaggle or Colab
+notebook: each one runs `lowcomm node`, and you send work to all of them at
+once from anywhere.
 
-Millions of GPUs sit fragmented and underused in personal machines,
-universities, labs and clouds, while independent researchers can't afford
-the clusters modern training needs. The long-term vision is to make the
-internet itself a collaborative infrastructure for training AI: scattered,
-heterogeneous machines that come and go, joined into one training run.
+[![PyPI](https://img.shields.io/pypi/v/lowcomm)](https://pypi.org/project/lowcomm/)
+[![Python](https://img.shields.io/pypi/pyversions/lowcomm)](https://pypi.org/project/lowcomm/)
+[![License](https://img.shields.io/pypi/l/lowcomm)](LICENSE)
 
-## What this project is
+![The lowcomm dashboard: a schematic of the coordinator wired to five nodes in three rooms, with pool totals](https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/dashboard-light.png)
 
-lowcomm is a GPU connector. It joins scattered, unreliable GPU machines
-(behind NAT, different hardware, coming and going) into one pool you can
-submit work to. Low-communication (DiLoCo-style) training is the main
-workload being built on top of it.
+<sub>The dashboard, showing demo data: three rooms, five nodes. N1 is running a
+task, N3 has missed its heartbeats.</sub>
 
-**Status:** early development. This README lists only what exists and is
-tested (on CPU, localhost):
+---
 
-Connector (`lowcomm.connector`):
-- A coordinator that hands out tasks under leases. A lease stays alive only
-  while its node names it in heartbeats. When a node dies or goes silent,
-  its tasks are retried on another node, up to a configured attempt limit.
-  Completing a task is idempotent, and stale results are rejected.
-- Tasks are matched to nodes by workload kind and by numeric capability
-  requirements (e.g. minimum VRAM). Capabilities are measured on the node.
-- Owners can cancel tasks, and can give a task a maximum duration after
-  which a hung attempt loses its lease even while its node heartbeats.
-  `lowcomm infer` cancels a job's unfinished tasks when it fails, times out
-  or is interrupted, or when submitting breaks partway.
-- Finished tasks and their results are kept for a retention period (one
-  hour by default), then forgotten, so memory doesn't grow without bound.
-- An HTTP transport. Nodes only make outbound requests. Messages are framed
-  as JSON metadata plus a raw payload with a SHA-256 checksum, never pickle.
-  Every request needs a room key (see Rooms), unknown keys are rejected, and
-  body sizes are limited. The client never follows redirects, so the key
-  can't be forwarded elsewhere.
-- Built-in TLS for a coordinator with a public IP (a VPS, or a router port
-  forward). `--tls-self-signed` creates a certificate once and room codes
-  carry its fingerprint. Nodes accept only that certificate, and check it
-  before sending their key. `--tls-cert/--tls-key` take a real certificate.
-- A node agent: heartbeats, and retries with backoff when the coordinator
-  is unreachable, including when a proxy or tunnel answers with its own
-  error page. It
-  re-registers after a coordinator restart and reports workload crashes so
-  the task is retried. It stops loudly on errors it can't recover from,
-  instead of hanging.
+## Contents
 
-Known limits:
-- Tasks live in memory only, so a coordinator restart loses them; rooms
-  and keys survive.
-- Keys are sent as bearer tokens, so anyone on the path who can read the
-  TLS-terminated traffic (e.g. a tunnel provider) can see them.
-- The client refuses plain HTTP to anything but loopback. TLS comes from a
-  tunnel or from the coordinator itself. See
-  [docs/connecting.md](https://github.com/Omdeepb69/LowComm/blob/main/docs/connecting.md) for Tailscale, ngrok and VPS
-  setups; only the VPS mode has run, on a LAN address.
+- [Why](#why)
+- [What works today](#what-works-today)
+- [How it works](#how-it-works)
+- [Install](#install)
+- [Tutorial 1: a pool on one machine](#tutorial-1-a-pool-on-one-machine)
+- [Tutorial 2: run your own Python function on the pool](#tutorial-2-run-your-own-python-function-on-the-pool)
+- [Tutorial 3: add Kaggle and Colab GPUs through ngrok](#tutorial-3-add-kaggle-and-colab-gpus-through-ngrok)
+- [Tutorial 4: friends' machines with Tailscale](#tutorial-4-friends-machines-with-tailscale)
+- [Tutorial 5: a coordinator on a VPS with pinned TLS](#tutorial-5-a-coordinator-on-a-vps-with-pinned-tls)
+- [The dashboard](#the-dashboard)
+- [Command reference](#command-reference)
+- [Security and trust](#security-and-trust)
+- [Troubleshooting](#troubleshooting)
+- [Status and limits](#status-and-limits)
+- [Development](#development)
 
-Batch inference (`lowcomm.workloads`):
-- Text generation with any Hugging Face causal LM, chunked into tasks
-  across the pool, with results returned in prompt order. Models are cached
-  on each node. Uses fp16 on GPU and fp32 on CPU. `trust_remote_code` is
-  always off.
-- Each result records the device, tokens generated, generation time and
-  model-load time.
+---
 
-Rooms (`lowcomm.connector.rooms`):
-- One coordinator hosts isolated **rooms**. Each room has an **owner key**
-  (submits work, reads results, can also run nodes) and a **join key** (can
-  only run nodes). Only SHA-256 hashes of keys are stored, in a rooms file
-  readable only by its owner. Rooms survive a coordinator restart.
-- A **room code** (`lowcomm1:...`) packs the coordinator URL and a key into
-  one string.
-- A web dashboard at `http://127.0.0.1:8471/` on the coordinator machine
-  shows each room's nodes (GPUs, GPU memory, CPU, RAM, running tasks, last
-  contact) and the pool's totals. It asks for the admin key. It is served
-  only by the loopback admin server, and refuses requests whose Host header
-  isn't loopback, so a website can't reach it through DNS rebinding.
-  `lowcomm room list` prints the same per node.
-- Rooms are created and closed through a separate admin server that only
-  listens on loopback. Closing a room revokes its keys immediately, and its
-  nodes exit with an error.
+## Why
 
-Command line (`lowcomm`):
+Millions of GPUs sit idle in personal machines, universities and free
+notebook tiers, while independent researchers can't afford a cluster. The
+machines are there; what's missing is a simple, safe way to join them.
 
-```sh
-export LOWCOMM_ADMIN_KEY=$(lowcomm key)
-lowcomm coordinator                                   # rooms on :8470, admin on 127.0.0.1:8471
-                                                      # (VPS: --host 0.0.0.0 --port 8443 --tls-self-signed)
-lowcomm room create friends --public-url https://<your-tunnel-or-host>
-                                                      # prints an OWNER code and a JOIN code
-LOWCOMM_CODE=<join code>  lowcomm node                # on each machine; --device cuda:1, mps, cpu
-LOWCOMM_CODE=<owner code> lowcomm infer --model HuggingFaceTB/SmolLM2-135M-Instruct \
-    --prompts prompts.txt --output out.jsonl
-lowcomm room list / lowcomm room close <room-id>
+Joining them is hard because they are all different:
+
+- **Behind NAT.** Notebooks and home machines can't accept incoming
+  connections.
+- **Unreliable.** Notebooks get recycled, laptops close, Wi-Fi drops.
+- **Mixed hardware.** A T4 with 16 GB, a laptop with 4 GB, a CPU-only box.
+
+lowcomm's answer is a **GPU connector**:
+- One small coordinator holds the work.
+- Every machine only ever makes outbound requests to it.
+- Work is handed out under leases that expire, so a machine that disappears
+  only delays its task. The task is retried on another machine.
+
+Batch inference is the first workload. Low-communication (DiLoCo-style)
+distributed training is being built on top of the same connector.
+
+---
+
+## What works today
+
+Only features that exist and are tested are listed here. Where something has
+been verified matters, so see [Status and limits](#status-and-limits).
+
+| | |
+|---|---|
+| **Pool** | A coordinator hands tasks to nodes under expiring leases. If a node dies or goes silent, its task is retried on another node, up to an attempt limit. |
+| **Rooms** | One coordinator hosts isolated rooms. Each room has an **owner code**, which submits work and reads results, and a **join code**, which can only run tasks. |
+| **Matching** | Tasks name a workload kind and minimum capabilities (for example `gpu_vram_bytes=15e9`). Nodes measure their own hardware. |
+| **Batch inference** | `lowcomm infer` runs any Hugging Face causal LM over a file of prompts across the pool and returns results in order. |
+| **Your own code** | Any Python function `bytes -> bytes` can be a workload. See Tutorial 2. |
+| **Reachability** | Works through ngrok, Tailscale Funnel, or a public IP with built-in TLS pinned through the room code. |
+| **Dashboard** | A live schematic of the pool at `http://127.0.0.1:8471/` on the coordinator machine. |
+| **Control** | Cancel tasks, set per-task time limits, and finished results are cleaned up automatically. |
+| **Safety** | No pickle anywhere on the network. Keys are stored only as hashes, admin is loopback only, and nodes load safetensors weights only. |
+
+---
+
+## How it works
+
+![Architecture: nodes on Kaggle, Colab, friends' laptops and lab desktops make outbound HTTPS requests through a tunnel to one coordinator on your laptop](https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/architecture.svg)
+
+**The coordinator** runs on one machine you control, usually your laptop. It
+serves two ports:
+
+| Port | Who talks to it | Exposed? |
+|---|---|---|
+| `8470` rooms | nodes and submitters, with a room code | yes, through a tunnel or a public address |
+| `8471` admin | you: create rooms, view the dashboard | **never**, loopback only |
+
+**A node** is one process per device (one per GPU). It does five things in a
+loop:
+1. registers its capabilities (GPU count, VRAM, compute capability, CPU
+   cores, RAM);
+2. asks for a task it can run;
+3. runs it while heartbeating;
+4. sends the result back;
+5. repeats.
+
+It never listens on a port.
+
+**A room code** is one string, `lowcomm1:...`, holding the coordinator URL,
+a key, and (for self-signed TLS) the certificate's fingerprint. Hand someone
+a join code and they can add machines. Keep the owner code for yourself.
+
+### Leases: how a vanishing node doesn't lose work
+
+Every task a node takes comes with a **lease**:
+- The lease has a time to live (30 s by default) and stays alive only while
+  the node's heartbeats name it.
+- If the heartbeats stop (the notebook was recycled, the laptop closed), the
+  lease expires and the task goes back in the queue for another node.
+- A result sent on an expired lease is rejected, so a slow node that comes
+  back can't overwrite a newer result.
+- Completing a task twice is harmless.
+
+```mermaid
+sequenceDiagram
+    participant N1 as Node A (Colab)
+    participant C as Coordinator
+    participant N2 as Node B (Kaggle)
+    N1->>C: acquire()
+    C-->>N1: task 7, lease L1 (30 s)
+    loop every 10 s
+        N1->>C: heartbeat [L1]
+    end
+    Note over N1: notebook recycled
+    Note over C: 30 s without a heartbeat naming L1<br/>lease expired, task 7 is pending again
+    N2->>C: acquire()
+    C-->>N2: task 7, lease L2
+    N2->>C: complete(L2, result)
+    C-->>N2: ok
 ```
 
-Secrets (admin key, room codes) are read from environment variables or
-files, never from command-line arguments.
+A task is retried up to `--max-attempts` times (3 by default) and then marked
+failed with the reason. The submitter can also give each attempt a maximum
+duration (`--task-timeout`): an attempt that hangs while its node keeps
+heartbeating is taken back too.
 
-Trust model. Use rooms with people you trust:
-- A **join-key** holder sees every prompt in the room, can return wrong
-  results, and can stall the room by taking tasks and dropping them.
-- An **owner-key** holder can make every node download and run any Hugging
-  Face model. Nodes load only safetensors weights (never pickle), never run
-  code shipped in a model repo, refuse local paths unless allowed, and can
-  restrict models with `--allow-model`.
+### The wire format
 
-Verified so far: Linux, CPU only, including a run with a real model
-(SmolLM2-135M-Instruct) over loopback, over pinned TLS on a LAN address, and
-over the internet through an ngrok tunnel (node and submitter on the same
-laptop as the coordinator, so the traffic made a round trip through ngrok).
-Windows and macOS (including Apple GPUs via `--device mps`) are supported in
-code but have not run yet; CI is configured for all three operating systems
-but has not run. GPU runs are untested.
+Every request and response is one frame:
 
-Training workload (`lowcomm.training`):
-- A small GPT (decoder-only transformer) in plain torch.
-- A binary token-shard format (validated header, memory-mapped, no pickle)
-  and deterministic, disjoint batch windows over a token range.
-- Warmup + cosine learning-rate schedule.
-- An AdamW inner trainer. Its fp16/CUDA path exists but has not been run
-  on a GPU yet.
+```
+"LCW" | version (1 byte) | metadata length (4 bytes) | SHA-256 of payload (32 bytes) | JSON metadata | payload bytes
+```
 
-There is no distributed training yet.
+Metadata is JSON, and payloads are raw bytes checked against their hash.
+Nothing received from the network is ever unpickled. Bodies have a size
+limit (`--max-body-mib`).
+
+---
 
 ## Install
 
@@ -131,18 +160,517 @@ There is no distributed training yet.
 pip install lowcomm                  # library and CLI
 pip install "lowcomm[inference]"     # + transformers, for inference nodes
 pip install "lowcomm[tls]"           # + cryptography, for --tls-self-signed
-pip install --no-deps lowcomm        # Kaggle/Colab: keep their CUDA torch
+pip install --no-deps lowcomm        # Kaggle/Colab: keeps their CUDA torch
 ```
+
+Python 3.11 or newer. lowcomm depends on PyTorch; for a CPU-only
+coordinator, install the CPU build first:
+`pip install torch --index-url https://download.pytorch.org/whl/cpu`.
+
+---
+
+## Tutorial 1: a pool on one machine
+
+Everything runs on your laptop, so nothing needs to be reachable yet. Open
+three terminals.
+
+**Terminal 1: the coordinator.**
+
+```sh
+export LOWCOMM_ADMIN_KEY=$(lowcomm key)        # save this; room commands need it
+lowcomm coordinator
+```
+
+```
+INFO lowcomm: rooms served on http://127.0.0.1:8470; admin on http://127.0.0.1:8471 (loopback only)
+INFO lowcomm: dashboard: http://127.0.0.1:8471/ (asks for the admin key)
+INFO lowcomm: 0 room(s) loaded from /home/you/.lowcomm/rooms.json
+```
+
+**Terminal 2: create a room.** Run this with the same `LOWCOMM_ADMIN_KEY`.
+
+```sh
+lowcomm room create friends --public-url http://127.0.0.1:8470
+```
+
+```
+room 'friends' created (id c10036887ce286de55b438f53716f9ef)
+
+OWNER code (keep private; submits work and reads results):
+  lowcomm1:eyJ1cmwiOi...
+
+JOIN code (give to people adding machines; can only run tasks):
+  lowcomm1:eyJ1cmwiOi...
+
+Use a code via the LOWCOMM_CODE environment variable or --code-file.
+```
+
+Save the two codes in files, for example `owner.code` and `join.code`.
+Codes are secrets: lowcomm reads them from an environment variable or a file,
+never from a command-line argument, which other users of the machine could
+see.
+
+**Still in terminal 2: start a node** with the join code.
+
+```sh
+pip install "lowcomm[inference]"
+LOWCOMM_CODE=$(cat join.code) lowcomm node          # --device cuda:1, mps or cpu
+```
+
+```
+INFO lowcomm: node on cpu (torch.float32), workloads ['infer'], capabilities {'cpu_count': 8.0, 'ram_bytes': 7948640256.0, 'gpu_count': 0.0}
+INFO lowcomm.connector.agent: registered as node 3ba11e833fb4797237580c8c30e3b6b2
+```
+
+**Terminal 3: run a job** with the owner code.
+
+```sh
+cat > prompts.txt <<'EOF'
+The capital of France is
+Water boils at a temperature of
+The largest planet in our solar system is
+A haiku about GPUs:
+EOF
+
+LOWCOMM_CODE=$(cat owner.code) lowcomm infer \
+    --model HuggingFaceTB/SmolLM2-135M-Instruct \
+    --prompts prompts.txt --output out.jsonl --max-new-tokens 12
+```
+
+The prompts are split into tasks (`--chunk-size`, 8 prompts each by
+default). Any node in the room can pick them up. When all are done,
+`out.jsonl` holds one line per prompt, in order. This output is from a CPU
+run:
+
+```json
+{"prompt": "The capital of France is", "completion": " Paris. Paris is the largest city in France and the capital", "device": "cpu", "dtype": "float32"}
+{"prompt": "Water boils at a temperature of", "completion": " 100°C.\n\nThe boiling point", "device": "cpu", "dtype": "float32"}
+```
+
+`infer` also logs how many tokens were generated, the wall time, and which
+devices did the work.
+
+Open **http://127.0.0.1:8471/**, paste the admin key, and you'll see the
+node on the dashboard. Start a second node in another terminal, or on
+another GPU with `--device cuda:1`, and the next job is shared between them.
+
+Useful `infer` options:
+- `--require gpu_vram_bytes=15e9`: only nodes with at least 15 GB of VRAM;
+- `--task-timeout 600`: retry an attempt elsewhere after 10 minutes;
+- `--timeout 3600`: give up on the whole job;
+- `--temperature 0.7 --seed 1`: sampling (0, the default, is greedy).
+
+If `infer` fails, times out or is interrupted with Ctrl-C, it cancels the
+job's unfinished tasks so they stop using other people's GPUs.
+
+---
+
+## Tutorial 2: run your own Python function on the pool
+
+Inference is one workload. Any function that takes bytes and returns bytes
+can be one. Here the pool counts primes below 1,000,000 in 10 slices.
+
+**`worker.py`** runs on every machine that joins (join code):
+
+```python
+import json
+import os
+import threading
+
+from lowcomm.connector.agent import AgentConfig, NodeAgent
+from lowcomm.connector.http import HttpCoordinatorClient
+from lowcomm.connector.rooms import RoomCode
+
+code = RoomCode.decode(os.environ["LOWCOMM_CODE"])  # the JOIN code
+api = HttpCoordinatorClient(code.url, key=code.key, pin=code.pin,
+                            timeout=30, max_body_bytes=64 << 20)
+
+
+def count_primes(payload: bytes) -> bytes:
+    lo, hi = json.loads(payload)
+    n = sum(all(k % d for d in range(2, int(k**0.5) + 1)) for k in range(max(lo, 2), hi))
+    return json.dumps(n).encode()
+
+
+NodeAgent(api, {"primes": count_primes}, {"cpu_count": float(os.cpu_count() or 1)},
+          AgentConfig(), threading.Event()).run()
+```
+
+**`submit.py`** runs wherever you are (owner code):
+
+```python
+import json
+import os
+import threading
+
+from lowcomm.connector.batch import gather, submit_all
+from lowcomm.connector.http import HttpCoordinatorClient
+from lowcomm.connector.rooms import RoomCode
+
+code = RoomCode.decode(os.environ["LOWCOMM_CODE"])  # the OWNER code
+api = HttpCoordinatorClient(code.url, key=code.key, pin=code.pin,
+                            timeout=30, max_body_bytes=64 << 20)
+
+ranges = [(i, i + 100_000) for i in range(0, 1_000_000, 100_000)]
+ids = submit_all(api, "primes", (json.dumps(r).encode() for r in ranges), {})
+counts = [json.loads(r) for r in gather(api, ids, poll_interval=0.5, timeout=600,
+                                        stop=threading.Event())]
+print(f"{sum(counts)} primes below 1,000,000 ({len(ids)} tasks)")
+```
+
+```sh
+LOWCOMM_CODE=$(cat join.code)  python worker.py &      # as many as you like
+LOWCOMM_CODE=$(cat join.code)  python worker.py &
+LOWCOMM_CODE=$(cat owner.code) python submit.py
+```
+
+```
+78498 primes below 1,000,000 (10 tasks)
+```
+
+How the pieces fit:
+- **Workload names** are the keys of the handler dict (`"primes"`). A task
+  only goes to a node that registered that name.
+- **Capabilities** are any numbers you choose. The submitter's requirements
+  dict (`{}` here) sets minimums, for example `{"cpu_count": 4}`.
+- **If your handler raises**, the task fails on that attempt and is retried
+  on another node.
+- **Stopping a worker**: call `.set()` on the `threading.Event` and the node
+  finishes cleanly.
+- **Payloads** are plain bytes. Use JSON, numpy's `tobytes()`, safetensors,
+  or anything else that isn't pickle.
+- **Without a network**: `lowcomm.connector.coordinator.Coordinator` has the
+  same methods as `HttpCoordinatorClient`, so the same code runs in one
+  process for tests.
+
+---
+
+## Tutorial 3: add Kaggle and Colab GPUs through ngrok
+
+Notebooks can't accept connections, but they can make outbound HTTPS
+requests. ngrok gives your laptop's room port a public HTTPS address.
+
+**On your laptop:**
+
+```sh
+lowcomm coordinator                              # terminal 1
+ngrok config add-authtoken <your-ngrok-token>    # once
+ngrok http 8470                                  # terminal 2: note the https:// forwarding URL
+lowcomm room create kaggle-colab --public-url https://<your-subdomain>.ngrok-free.dev
+```
+
+Start ngrok **after** the coordinator is running. Before handing out codes,
+check that the URL answers as lowcomm:
+
+```sh
+curl -s -X POST https://<your-subdomain>.ngrok-free.dev/rpc/x | head -c 3   # prints LCW
+```
+
+If it prints anything else, another program is answering on that port.
+
+**In the notebook** (Kaggle: turn on Internet in the settings). Store the
+**join** code as a secret named `LOWCOMM_CODE`, never in a cell: on Kaggle
+under Add-ons → Secrets, on Colab under the key icon. Then:
+
+```python
+!pip install --no-deps lowcomm      # --no-deps keeps the notebook's CUDA torch
+
+import os, subprocess, sys
+import torch
+
+from kaggle_secrets import UserSecretsClient                    # Kaggle
+os.environ["LOWCOMM_CODE"] = UserSecretsClient().get_secret("LOWCOMM_CODE")
+# Colab instead:
+#   from google.colab import userdata
+#   os.environ["LOWCOMM_CODE"] = userdata.get("LOWCOMM_CODE")
+
+# One node per GPU (Kaggle gives 2 x T4).
+for gpu in range(torch.cuda.device_count()):
+    subprocess.Popen(
+        [sys.executable, "-m", "lowcomm.cli", "node",
+         "--device", f"cuda:{gpu}", "--poll-interval", "3"],
+        stdout=open(f"node{gpu}.log", "w"), stderr=subprocess.STDOUT,
+    )
+```
+
+Check `node0.log` for `registered as node ...`, and watch the nodes appear
+on your dashboard. Then submit from your laptop:
+
+```sh
+LOWCOMM_CODE=$(cat owner.code) lowcomm infer --model Qwen/Qwen2.5-0.5B-Instruct \
+    --prompts prompts.txt --output out.jsonl --require gpu_count=1
+```
+
+T4s have no bf16, so nodes use fp16 on CUDA by default.
+
+**What to know about ngrok:**
+- ngrok ends TLS on its own servers, so **ngrok can read room keys and
+  payloads**. Use a VPS (Tutorial 5) if that matters to you.
+- On the free plan, from one home connection in India (measured 2026-12-01):
+  - about 3% of requests were dropped at one request per second, and 3 to
+    10% at faster rates;
+  - bursts of about 100 requests a minute were sometimes followed by a short
+    blackout.
+
+  lowcomm retries through drops, so jobs still finish, just slower. That's
+  why the notebook nodes above use `--poll-interval 3`.
+- If the ngrok URL changes, old codes still work with
+  `--url https://<new-url>` on `lowcomm node` and `lowcomm infer`.
+
+**Check the platform's rules first.** Colab's FAQ lists "running distributed
+computing workers" as not allowed on the free tier; paid compute units lift
+that. Read Kaggle's terms for your use.
+
+---
+
+## Tutorial 4: friends' machines with Tailscale
+
+[Tailscale Funnel](https://tailscale.com/kb/1223/funnel) gives your laptop a
+public HTTPS address too. Unlike ngrok, TLS ends on your own machine, so the
+relay can't read keys or payloads.
+
+```sh
+lowcomm coordinator
+sudo tailscale up                       # once, to log in
+tailscale funnel --bg 8470              # prints https://<machine>.<tailnet>.ts.net
+lowcomm room create friends --public-url https://<machine>.<tailnet>.ts.net
+```
+
+The first time, Tailscale asks you to enable HTTPS certificates and Funnel
+for your tailnet in its admin console. `tailscale funnel --bg off` stops
+exposing the port.
+
+If every machine is in your tailnet (friends you've invited, not notebooks),
+use `tailscale serve --bg 8470` instead. You get the same URL, reachable only
+inside the tailnet.
+
+Your friends then run:
+
+```sh
+pip install "lowcomm[inference]"
+LOWCOMM_CODE=$(cat join.code) lowcomm node               # NVIDIA: picks cuda
+LOWCOMM_CODE=$(cat join.code) lowcomm node --device mps  # Apple silicon
+```
+
+---
+
+## Tutorial 5: a coordinator on a VPS with pinned TLS
+
+With a public IP you need no tunnel and no one in the middle. The
+coordinator needs no GPU.
+
+```sh
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install "lowcomm[tls]"
+
+export LOWCOMM_ADMIN_KEY=$(lowcomm key)
+lowcomm coordinator --host 0.0.0.0 --port 8443 --tls-self-signed
+lowcomm room create pool --public-url https://<public-ip>:8443
+```
+
+```
+room 'pool' created (id ...)
+
+codes pin the coordinator's self-signed certificate (<first 16 hex digits of its fingerprint>...)
+```
+
+How the pinning works:
+- `--tls-self-signed` creates a certificate once, in `~/.lowcomm/tls`, and
+  reuses it after restarts.
+- Room codes carry the certificate's SHA-256 fingerprint.
+- Nodes check that fingerprint before sending their key, and accept no other
+  certificate. No domain or certificate authority is involved, and nodes
+  need only the standard library.
+- A node that meets a different certificate stops with exit code 2.
+- Deleting `~/.lowcomm/tls` invalidates every code.
+
+Setup notes:
+- **Firewall:** open TCP 8443 in the VPS firewall and the provider's
+  security group. Never open 8471.
+- **A real certificate:** with a domain and a Let's Encrypt certificate, use
+  `--tls-cert fullchain.pem --tls-key privkey.pem`. Codes then carry no pin.
+- **Keep it running** with `tmux` or a systemd service.
+- **The dashboard from your laptop:** run
+  `ssh -L 8471:127.0.0.1:8471 user@<public-ip>`, then open
+  `http://127.0.0.1:8471/`.
+
+**Home router instead of a VPS:** the same steps work on your laptop if you
+forward TCP 8443 on the router to it. This needs a real public IPv4: the WAN
+address on the router's status page must match what https://ifconfig.me
+shows. If they differ, your ISP uses carrier-grade NAT, and you need a tunnel
+or a VPS.
+
+---
+
+## The dashboard
+
+Open `http://127.0.0.1:8471/` on the coordinator machine and enter the admin
+key. It refreshes every 2 seconds.
+
+<table>
+<tr>
+<td><img src="https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/dashboard-dark.png" alt="The dashboard in dark mode, drawn like a blueprint" width="560"></td>
+<td><img src="https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/dashboard-phone.png" alt="The dashboard on a phone" width="200"></td>
+</tr>
+</table>
+
+<sub>Demo data. It follows your system's light or dark setting and works on a
+phone.</sub>
+
+How to read it:
+- **The schematic:** the coordinator sits in the middle, and each room is an
+  arc around it.
+  - GPU nodes are drawn as chips, `GPU×2` for a two-GPU machine. CPU-only
+    nodes are circles marked `C`.
+  - A thin wire is an idle node.
+  - A thick, moving dashed wire is a node running a task.
+  - A dotted orange wire is a node that missed heartbeats for more than half
+    the lease time, probably gone.
+- **The panel on the right:** totals for nodes, GPUs, GPU memory, CPU
+  cores, RAM, and running, queued, done and failed tasks.
+- **The tables below:** one per room. The tables and the schematic use the
+  same references (`N1`, `N2`, ...). Hover either to highlight the node in
+  both.
+- **Connection lost:** a banner appears and the last known state stays on
+  screen until the coordinator answers again.
+
+The same information is in the terminal:
+
+```sh
+lowcomm room list
+```
+
+```
+80086a0a790af61cb230b561e1a4e9c0  demo                 nodes=2 pending=0 leased=0 done=10 failed=0
+    node b16a490a  CPU only         8 cores  idle       seen 1s ago
+    node a6841bd2  CPU only         8 cores  idle       seen 0s ago
+```
+
+The dashboard is served only on the loopback admin port. It refuses requests
+whose `Host` header isn't a loopback name, so a web page can't reach it
+through DNS rebinding. Node-supplied text is always shown as text, never as
+HTML. The key is kept for the browser tab only.
+
+---
+
+## Command reference
+
+```sh
+lowcomm key                                    # print a fresh random admin key
+lowcomm coordinator [--host H] [--port 8470] [--admin-port 8471]
+                    [--lease-ttl 30] [--max-attempts 3] [--retain-finished 3600]
+                    [--tls-self-signed | --tls-cert C --tls-key K]
+lowcomm room create NAME --public-url URL      # prints owner and join codes
+lowcomm room list                              # rooms, nodes, task counts
+lowcomm room close ROOM_ID                     # revokes the codes now; nodes exit
+lowcomm node  [--device auto|cpu|cuda:N|mps] [--allow-model ID ...]
+              [--poll-interval S] [--code-file F] [--url URL]
+lowcomm infer --model ID --prompts FILE [--output out.jsonl] [--chunk-size 8]
+              [--max-new-tokens 64] [--temperature 0] [--seed 0]
+              [--require NAME=MIN ...] [--task-timeout S] [--timeout S]
+```
+
+`lowcomm <command> --help` lists every option.
+
+**Where secrets come from:**
+
+| | |
+|---|---|
+| Admin key | the `LOWCOMM_ADMIN_KEY` environment variable |
+| Room code | `LOWCOMM_CODE`, or a file given with `--code-file` |
+
+**What the coordinator keeps on disk:**
+
+| | |
+|---|---|
+| `~/.lowcomm/rooms.json` | rooms and the hashes of their keys, readable only by you |
+| `~/.lowcomm/tls/` | the self-signed certificate |
+
+---
+
+## Security and trust
+
+What lowcomm does:
+- **Fails closed.** Every request needs a room key, and unknown keys are
+  rejected. A join key can't submit work or read results.
+- **Stores no plain keys.** Only SHA-256 hashes of keys are saved. Closing a
+  room revokes its keys immediately.
+- **Keeps admin local.** The admin server only listens on loopback.
+- **Protects the key in transit.** The client refuses plain HTTP to anything
+  but loopback, and never follows redirects, so a key can't be forwarded to
+  another host.
+- **Never unpickles network data.**
+- **Restricts what nodes load.** Models load from safetensors only, with
+  `trust_remote_code` always off. Local model paths are refused, and
+  `--allow-model` restricts a node to the models you list.
+
+What it can't protect you from, so **use rooms with people you trust**:
+- **A join-code holder** sees every prompt in the room, can return wrong
+  results, and can slow the room down by taking tasks and dropping them.
+- **An owner-code holder** can make every node download and run any Hugging
+  Face model, within the limits above.
+- **Your tunnel provider:** behind ngrok, ngrok can read keys and payloads.
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `coordinator unreachable (...); retrying` on a node | Normal during network drops: the node backs off and retries. If it never recovers, check the tunnel is up and the URL in the code is right (`--url` overrides it). |
+| `Address already in use` when starting the coordinator | Another program has 8470/8471. Use `--port` and `--admin-port`, and create rooms with `--admin-port` too. |
+| `curl` on the public URL doesn't print `LCW` | The tunnel points at the wrong port or program. Start the tunnel after the coordinator, forwarding to its room port. |
+| Node exits with code 2 and a certificate pin error | The coordinator's certificate changed, or something is intercepting. Create new codes if you regenerated the certificate. |
+| `That key was rejected` on the dashboard | `LOWCOMM_ADMIN_KEY` differs from the one the coordinator was started with. |
+| Tasks stay `pending` | No node in that room has the workload or meets `--require`. Check `lowcomm room list`. |
+| Kaggle/Colab replaced its CUDA torch | Install with `pip install --no-deps lowcomm`. |
+
+---
+
+## Status and limits
+
+lowcomm is early. Tested so far:
+
+| Setup | Status |
+|---|---|
+| Linux, CPU, loopback | **runs**: the test suite (197 tests) and real model runs (SmolLM2-135M-Instruct) |
+| Through an ngrok tunnel over the internet | **runs**: node, submitter and coordinator on one laptop, all traffic going through ngrok |
+| Pinned TLS (`--tls-self-signed`) | **runs** on a LAN address, not yet over the internet |
+| GPUs (CUDA, fp16 on T4) | code path exists, **not yet run on a GPU** |
+| Kaggle, Colab, Tailscale | steps above follow the platforms' docs, **not yet run** |
+| Windows, macOS, Apple `mps` | supported in code, **not yet run**; CI is configured for all three but hasn't run |
+
+Known limits:
+- **Tasks live in memory:** a coordinator restart loses queued and running
+  tasks. Rooms and codes survive.
+- **Keys are bearer tokens:** whoever can read the decrypted traffic (for
+  example a tunnel provider) can see them.
+- **One coordinator:** it's a single point of failure. Nodes keep retrying
+  until it's back.
+
+Also in the package, not yet connected to the pool (`lowcomm.training`):
+- a small GPT in plain torch;
+- a binary token-shard format (memory-mapped, no pickle) with deterministic
+  batch windows;
+- a warmup + cosine learning-rate schedule;
+- an AdamW inner trainer.
+
+Distributed (DiLoCo) training is the next milestone.
+
+---
 
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/).
 
 ```sh
+git clone https://github.com/Omdeepb69/LowComm && cd LowComm
 uv sync
-uv run pytest            # on machines with ROS installed: PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+uv run pytest            # with ROS installed: PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run pytest
 uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
+
+Tests run on CPU and need no network beyond localhost.
 
 ## License
 

@@ -35,3 +35,7 @@ PROJECT_CONTEXT.md
 .DS_Store
 Thumbs.db
 .claude/settings.local.json
+
+# Local agent instructions (kept on this machine, not published)
+AGENTS.md
+CLAUDE.md

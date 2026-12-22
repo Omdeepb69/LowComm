@@ -13,7 +13,7 @@ dependencies = ["torch>=2.5", "numpy>=1.26", "psutil>=5.9"]
 Homepage = "https://github.com/Omdeepb69/LowComm"
 Source = "https://github.com/Omdeepb69/LowComm"
 Issues = "https://github.com/Omdeepb69/LowComm/issues"
-Documentation = "https://github.com/Omdeepb69/LowComm/blob/main/docs/connecting.md"
+Documentation = "https://github.com/Omdeepb69/LowComm#readme"
 
 [project.optional-dependencies]
 inference = ["transformers>=4.56"]

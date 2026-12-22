@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
+  <title>lowcomm architecture: nodes make outbound HTTPS requests to one coordinator</title>
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M20 0H0V20" fill="none" stroke="#1f3a6e" stroke-opacity="0.07"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#1f3a6e"/>
+    </marker>
+  </defs>
+  <rect width="960" height="470" fill="#f7f9fc"/>
+  <rect width="960" height="470" fill="url(#grid)"/>
+  <g fill="none" stroke="#1f3a6e" stroke-width="1.5">
+    <!-- your machine -->
+    <rect x="30" y="60" width="300" height="330" stroke-dasharray="6 4"/>
+    <rect x="60" y="110" width="240" height="120" fill="#1f3a6e"/>
+    <rect x="60" y="270" width="240" height="90" fill="#ffffff"/>
+    <!-- reachability -->
+    <rect x="390" y="165" width="180" height="120" fill="#ffffff"/>
+    <!-- nodes -->
+    <rect x="660" y="40" width="270" height="62" fill="#ffffff"/>
+    <rect x="660" y="122" width="270" height="62" fill="#ffffff"/>
+    <rect x="660" y="204" width="270" height="62" fill="#ffffff"/>
+    <rect x="660" y="286" width="270" height="62" fill="#ffffff"/>
+    <rect x="660" y="368" width="270" height="62" fill="#ffffff" stroke-dasharray="4 3"/>
+  </g>
+  <!-- wires: nodes -> tunnel -> coordinator (arrows point the way connections are opened) -->
+  <g fill="none" stroke="#1f3a6e" stroke-width="1.5" marker-end="url(#arrow)">
+    <path d="M660 71H600V180H572"/>
+    <path d="M660 153H625V203H572"/>
+    <path d="M660 235H645V226H572"/>
+    <path d="M660 317H625V249H572"/>
+    <path d="M660 399H600V272H572"/>
+    <path d="M390 225H340V170H302"/>
+  </g>
+  <path d="M180 270V232" stroke="#1f3a6e" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow)"/>
+  <g fill="#1f3a6e">
+    <text x="40" y="50" font-weight="700">YOUR LAPTOP (or a VPS)</text>
+    <text x="180" y="140" fill="#ffffff" text-anchor="middle" font-weight="700" font-size="15">lowcomm coordinator</text>
+    <text x="180" y="166" fill="#ffffff" text-anchor="middle">rooms  :8470  (exposed)</text>
+    <text x="180" y="188" fill="#ffffff" text-anchor="middle">admin  :8471  (loopback)</text>
+    <text x="180" y="212" fill="#ffffff" text-anchor="middle" fill-opacity="0.8">tasks · leases · rooms</text>
+    <text x="180" y="300" text-anchor="middle" font-weight="700">browser dashboard</text>
+    <text x="180" y="322" text-anchor="middle">http://127.0.0.1:8471/</text>
+    <text x="180" y="344" text-anchor="middle" fill-opacity="0.7">admin key, this machine only</text>
+    <text x="480" y="195" text-anchor="middle" font-weight="700">public HTTPS</text>
+    <text x="480" y="222" text-anchor="middle">ngrok</text>
+    <text x="480" y="244" text-anchor="middle">Tailscale Funnel</text>
+    <text x="480" y="266" text-anchor="middle">VPS + pinned TLS</text>
+    <text x="675" y="66" font-weight="700">Kaggle notebook</text>
+    <text x="675" y="88">2 × T4 → 2 nodes · join code</text>
+    <text x="675" y="148" font-weight="700">Colab notebook</text>
+    <text x="675" y="170">1 GPU → 1 node · join code</text>
+    <text x="675" y="230" font-weight="700">a friend's laptop</text>
+    <text x="675" y="252">CUDA, Apple MPS or CPU</text>
+    <text x="675" y="312" font-weight="700">lab desktop</text>
+    <text x="675" y="334">behind NAT, no open ports</text>
+    <text x="675" y="394" font-weight="700">you, submitting work</text>
+    <text x="675" y="416">lowcomm infer · owner code</text>
+    <text x="390" y="455" fill-opacity="0.75">→ every connection is opened outbound, toward the coordinator</text>
+  </g>
+</svg>
