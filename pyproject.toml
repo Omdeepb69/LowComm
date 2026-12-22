@@ -1,6 +1,6 @@
 [project]
 name = "lowcomm"
-version = "0.1.1"
+version = "0.1.2"
 description = "Join scattered GPUs (laptops, lab machines, Kaggle, Colab) into one pool and run work on it."
 readme = "README.md"
 license = "Apache-2.0"
