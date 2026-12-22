@@ -217,12 +217,14 @@ class RejectingAPI:
         self.coordinator.fail(lease_id, reason)
 
 
-def test_rejected_result_is_abandoned_and_the_agent_moves_on() -> None:
+def test_too_large_result_fails_the_task_with_the_reason() -> None:
     coordinator = make_coordinator()
-    coordinator.submit("upper", b"x", {})
+    task = coordinator.submit("upper", b"x", {})
     api = RejectingAPI(coordinator)
     with running_agent(api, {"upper": upper}):
-        wait_until(lambda: api.acquires >= 3)
+        wait_until(lambda: coordinator.status(task).state is TaskState.FAILED)
+    assert coordinator.status(task).error == "result too large: result too large"
+    assert coordinator.status(task).attempts == 3  # failed fast, not left to expire
 
 
 def test_unrecoverable_error_stops_the_agent_instead_of_hanging() -> None:
@@ -270,3 +272,36 @@ def test_delayed_heartbeats_are_reported_before_the_lease_is_lost(
         wait_until(lambda: coordinator.status(task).state in (TaskState.DONE, TaskState.FAILED))
 
     assert any("heartbeat delayed" in r.message for r in caplog.records)
+
+
+def test_a_heartbeat_crossing_a_lost_acknowledgement_is_not_a_lost_lease(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Seen through ngrok: the result reaches the coordinator but the reply is
+    # lost, and a heartbeat naming the (now released) lease lands before the
+    # agent's retry.
+    coordinator = make_coordinator()
+    task = coordinator.submit("upper", b"x", {})
+    crossed = threading.Event()
+
+    class LostAcknowledgement(RejectingAPI):
+        def heartbeat(self, node_id: str, lease_ids: Iterable[str]) -> frozenset[str]:
+            lost = self.coordinator.heartbeat(node_id, lease_ids)
+            if lost:
+                crossed.set()
+            return lost
+
+        def complete(self, lease_id: str, result: bytes) -> None:
+            self.coordinator.complete(lease_id, result)
+            if not crossed.is_set():
+                crossed.wait(5)
+                raise ConnectionError("reply lost")
+
+    with (
+        caplog.at_level("WARNING"),
+        running_agent(LostAcknowledgement(coordinator), {"upper": upper}),
+    ):
+        wait_until(lambda: coordinator.status(task).state is TaskState.DONE)
+        wait_until(crossed.is_set)
+
+    assert not any("leases lost" in r.message for r in caplog.records)

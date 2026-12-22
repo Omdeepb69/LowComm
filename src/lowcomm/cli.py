@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
 from lowcomm.connector.agent import AgentConfig, Handler, NodeAgent
-from lowcomm.connector.batch import JobFailed, gather, submit_all
+from lowcomm.connector.batch import JobFailed, cancel_all, gather, submit_all
 from lowcomm.connector.coordinator import Coordinator, CoordinatorConfig
 from lowcomm.connector.errors import ConnectorError, Unauthorized
 from lowcomm.connector.http import (
@@ -59,6 +59,9 @@ ADMIN_KEY_ENV = "LOWCOMM_ADMIN_KEY"
 CODE_ENV = "LOWCOMM_CODE"
 MIB = 1 << 20
 DEFAULT_MAX_BODY_MIB = 512  # fits a 125M-parameter fp32 pseudo-gradient (~500 MB)
+# Uncommon ports, so lowcomm doesn't collide with dev servers on 8000/8001.
+DEFAULT_PORT = 8470
+DEFAULT_ADMIN_PORT = 8471
 DEFAULT_ROOMS_FILE = Path.home() / ".lowcomm" / "rooms.json"
 DEFAULT_TLS_DIR = Path.home() / ".lowcomm" / "tls"
 
@@ -145,7 +148,11 @@ def run_coordinator(args: argparse.Namespace, stop: threading.Event) -> int:
         raise SystemExit("--tls-cert and --tls-key go together")
     if args.tls_cert and args.tls_self_signed:
         raise SystemExit("use either --tls-self-signed or --tls-cert/--tls-key")
-    config = CoordinatorConfig(lease_ttl=args.lease_ttl, max_attempts=args.max_attempts)
+    config = CoordinatorConfig(
+        lease_ttl=args.lease_ttl,
+        max_attempts=args.max_attempts,
+        retain_finished=args.retain_finished,
+    )
     registry = RoomRegistry(Path(args.rooms_file), lambda: Coordinator(config))
     tls, pin = _tls(args)
     if tls is None and not is_loopback(args.host):
@@ -158,6 +165,7 @@ def run_coordinator(args: argparse.Namespace, stop: threading.Event) -> int:
         admin_server(registry, admin_key=admin_key, port=args.admin_port, tls_pin=pin) as admin,
     ):
         log.info("rooms served on %s; admin on %s (loopback only)", rooms.url, admin.url)
+        log.info("dashboard: %s/ (asks for the admin key)", admin.url)
         log.info("%d room(s) loaded from %s", len(registry.rooms()), args.rooms_file)
         stop.wait()
     log.info("coordinator stopped")
@@ -184,9 +192,19 @@ def run_room_create(args: argparse.Namespace, stop: threading.Event) -> int:
 
 
 def run_room_list(args: argparse.Namespace, stop: threading.Event) -> int:
-    for room in _admin_client(args).list_rooms():
+    for room, nodes in _admin_client(args).pool():
         stats = " ".join(f"{k}={v}" for k, v in room.stats.items())
         print(f"{room.room_id}  {room.name:<20} {stats}")
+        for node in nodes:
+            caps = node.capabilities
+            gpus = int(caps.get("gpu_count", 0))
+            vram = caps.get("gpu_vram_bytes", 0) / 1e9
+            hardware = f"{gpus} GPU ({vram:.1f} GB)" if gpus else "CPU only"
+            running = f"running {node.leases}" if node.leases else "idle"
+            print(
+                f"    node {node.node_id[:8]}  {hardware:<16} {int(caps.get('cpu_count', 0))} cores"
+                f"  {running:<10} seen {node.idle_seconds:.0f}s ago"
+            )
     return 0
 
 
@@ -296,7 +314,9 @@ def _infer(
     )
     start = time.monotonic()
     try:
-        task_ids = submit_all(api, KIND, (r.to_bytes() for r in requests), dict(args.require))
+        task_ids = submit_all(
+            api, KIND, (r.to_bytes() for r in requests), dict(args.require), args.task_timeout
+        )
     except OSError as e:
         log.error("cannot reach the coordinator: %s", e)
         return 1
@@ -310,6 +330,9 @@ def _infer(
         )
     except (JobFailed, TimeoutError, InterruptedError) as e:
         log.error("%s", e)
+        # Don't leave the rest of the job running on other people's GPUs.
+        log.info("cancelling the job's unfinished tasks")
+        cancel_all(api, task_ids)
         return 1
     wall = time.monotonic() - start
     results = [InferenceResult.from_bytes(r) for r in raw]
@@ -358,7 +381,7 @@ def build_parser() -> argparse.ArgumentParser:
         http_options(p)
 
     def admin_options(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--admin-port", type=int, default=8001)
+        p.add_argument("--admin-port", type=int, default=DEFAULT_ADMIN_PORT)
         http_options(p)
 
     p = commands.add_parser("key", help="print a fresh random admin key")
@@ -366,11 +389,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = commands.add_parser("coordinator", help="run the coordinator")
     p.add_argument("--host", default="127.0.0.1", help="room server address")
-    p.add_argument("--port", type=int, default=8000, help="room server port (expose this one)")
-    p.add_argument("--admin-port", type=int, default=8001, help="admin port (loopback only)")
+    p.add_argument(
+        "--port", type=int, default=DEFAULT_PORT, help="room server port (expose this one)"
+    )
+    p.add_argument(
+        "--admin-port", type=int, default=DEFAULT_ADMIN_PORT, help="admin port (loopback only)"
+    )
     p.add_argument("--rooms-file", default=str(DEFAULT_ROOMS_FILE))
     p.add_argument("--lease-ttl", type=float, default=CoordinatorConfig.lease_ttl)
     p.add_argument("--max-attempts", type=int, default=CoordinatorConfig.max_attempts)
+    p.add_argument(
+        "--retain-finished",
+        type=float,
+        default=CoordinatorConfig.retain_finished,
+        help="seconds finished tasks and their results are kept for the submitter",
+    )
     p.add_argument("--max-body-mib", type=int, default=DEFAULT_MAX_BODY_MIB)
     p.add_argument(
         "--tls-self-signed",
@@ -434,7 +467,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="node capability minimum, e.g. gpu_vram_bytes=15e9 (repeatable)",
     )
     p.add_argument("--poll-interval", type=float, default=2.0)
-    p.add_argument("--timeout", type=float, default=None, help="give up after this many seconds")
+    p.add_argument(
+        "--timeout", type=float, default=None, help="give up on the job after this many seconds"
+    )
+    p.add_argument(
+        "--task-timeout",
+        type=float,
+        default=None,
+        help="seconds one attempt at a task may take before it is retried elsewhere",
+    )
     room_options(p)
     p.set_defaults(run=run_infer)
     return parser

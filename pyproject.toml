@@ -1,13 +1,19 @@
 [project]
 name = "lowcomm"
-version = "0.1.0"
-description = "Low-communication (DiLoCo-style) training across heterogeneous, unreliable GPUs."
+version = "0.1.1"
+description = "Join scattered GPUs (laptops, lab machines, Kaggle, Colab) into one pool and run work on it."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Omdeep Borkar", email = "omdeeborkar@gmail.com" }]
 requires-python = ">=3.11"
 dependencies = ["torch>=2.5", "numpy>=1.26", "psutil>=5.9"]
+
+[project.urls]
+Homepage = "https://github.com/Omdeepb69/LowComm"
+Source = "https://github.com/Omdeepb69/LowComm"
+Issues = "https://github.com/Omdeepb69/LowComm/issues"
+Documentation = "https://github.com/Omdeepb69/LowComm/blob/main/docs/connecting.md"
 
 [project.optional-dependencies]
 inference = ["transformers>=4.56"]

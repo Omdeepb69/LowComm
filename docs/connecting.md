@@ -11,24 +11,28 @@ coordinator's room port. Pick one of three ways.
 | **VPS / port forward** | nobody | the coordinator (`--tls-self-signed`) | a machine with a public IP |
 
 Whichever you pick:
-- Only expose the room port (default 8000). The admin port (8001) listens on
+- Only expose the room port (default 8470). The admin port (8471) listens on
   loopback and must never be tunnelled or forwarded.
 - Create rooms on the machine running the coordinator. `--public-url` is the
   address nodes will use.
 - If the address changes later (a new tunnel URL, a new home IP), the codes
   still work with `--url NEW_URL` on `lowcomm node` / `lowcomm infer`.
 
-Verified status: the VPS mode has been run on one machine, over its LAN
-address, not over the internet. The Tailscale and ngrok steps below follow
-those tools' documentation and have not been run with lowcomm yet.
+Verified status:
+- **ngrok:** run end to end over the internet (node, submitter and
+  coordinator on one laptop, all traffic going through ngrok).
+- **VPS mode:** run on one machine over its LAN address, not over the
+  internet.
+- **Tailscale:** the steps follow its documentation and haven't been run
+  with lowcomm yet.
 
 ## Tailscale Funnel
 
 ```sh
 export LOWCOMM_ADMIN_KEY=$(lowcomm key)     # keep this; rooms need it
-lowcomm coordinator                         # 127.0.0.1:8000, no TLS of its own
+lowcomm coordinator                         # 127.0.0.1:8470, no TLS of its own
 sudo tailscale up                           # once, to log in
-tailscale funnel --bg 8000                  # prints https://<machine>.<tailnet>.ts.net
+tailscale funnel --bg 8470                  # prints https://<machine>.<tailnet>.ts.net
 lowcomm room create pool --public-url https://<machine>.<tailnet>.ts.net
 ```
 
@@ -37,7 +41,7 @@ the tailnet in its admin console. `tailscale funnel --bg off` (or
 `tailscale funnel reset`) stops exposing it.
 
 If every node is in your tailnet (friends' machines, not notebooks), use
-`tailscale serve --bg 8000` instead: same URL, but reachable only inside
+`tailscale serve --bg 8470` instead: same URL, but reachable only inside
 the tailnet.
 
 ## ngrok
@@ -45,7 +49,7 @@ the tailnet.
 ```sh
 lowcomm coordinator
 ngrok config add-authtoken <token>          # once
-ngrok http 8000                             # prints an https:// forwarding URL
+ngrok http 8470                             # prints an https:// forwarding URL
 lowcomm room create pool --public-url https://<the-ngrok-url>
 ```
 
@@ -54,13 +58,26 @@ payload. Free plans have bandwidth limits, which is fine for inference but
 small for training. When ngrok restarts, nodes see its "offline" page,
 treat it as a network failure, and keep retrying until it is back.
 
+Measured on the free plan from one home connection in India (2026-12-01;
+the same connection reached pypi.org 60 of 60 times):
+- About 3% of requests were dropped by ngrok at one request per second, and
+  3 to 10% at faster rates.
+- Bursts of about 100 requests in a minute were sometimes followed by a short
+  blackout in which every request failed.
+- lowcomm treats each drop as a network failure and retries, so jobs still
+  finish, just slower. Run notebook nodes with `--poll-interval 3` or more,
+  so idle nodes send fewer requests.
+
+Also check your monthly request and bandwidth allowance on the ngrok
+dashboard: every node polls and heartbeats all the time.
+
 ## VPS (or a port forward on your home router)
 
 Install the coordinator with TLS support. It doesn't need a GPU or CUDA:
 
 ```sh
 pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install "./lowcomm-0.1.0-py3-none-any.whl[tls]"
+pip install "lowcomm[tls]"
 ```
 
 Run it on the public interface with a self-signed certificate:
@@ -82,6 +99,9 @@ lowcomm room create pool --public-url https://<public-ip>:8443
   `--tls-cert fullchain.pem --tls-key privkey.pem` instead. Then the codes
   carry no pin.
 - Keep the coordinator running with `tmux` or a systemd service.
+- To see the dashboard from your laptop, forward the admin port over ssh:
+  `ssh -L 8471:127.0.0.1:8471 user@<public-ip>`, then open
+  `http://127.0.0.1:8471/`. Never open the admin port in the firewall.
 
 **Home port forward:** the same steps work on your laptop. Forward TCP 8443
 on the router to the laptop's LAN address, port 8443. This only works if the
@@ -95,12 +115,12 @@ Check the platform's terms first. Colab's FAQ lists "running distributed
 computing workers" as disallowed on the free tier; paid compute units lift
 that. Kaggle's acceptable-use policy has not been checked here.
 
-Kaggle and Colab already have CUDA torch and transformers, so install the
-wheel without dependencies. Upload it first (as a Kaggle dataset, or to
-Colab's files).
+Kaggle and Colab already have CUDA torch and transformers, so install
+lowcomm without dependencies (they would replace the CUDA torch). On Kaggle,
+turn on Internet in the notebook settings.
 
 ```sh
-pip install --no-deps lowcomm-0.1.0-py3-none-any.whl
+pip install --no-deps lowcomm
 ```
 
 Put the **join** code in the notebook's secrets (Kaggle: Add-ons → Secrets;

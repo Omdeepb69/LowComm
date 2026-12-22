@@ -7,6 +7,7 @@ from lowcomm.connector.coordinator import (
     TaskState,
 )
 from lowcomm.connector.errors import (
+    BadRequest,
     StaleLease,
     TaskNotDone,
     UnknownLease,
@@ -232,3 +233,95 @@ def test_stats_count_nodes_and_tasks_by_state(coord: Coordinator, clock: FakeClo
     assert coord.stats() == {"nodes": 1, "pending": 1, "leased": 0, "done": 1, "failed": 0}
     clock.now = TTL
     assert coord.stats()["nodes"] == 0
+
+
+# ---- max duration, cancel, retention ------------------------------------------
+
+
+def test_a_task_over_its_max_duration_loses_its_lease_despite_heartbeats(
+    coord: Coordinator, clock: FakeClock
+) -> None:
+    node = register(coord)
+    task = coord.submit("echo", b"x", {}, max_seconds=25)
+    hung = acquire(coord, node)
+    for t in (8.0, 16.0, 24.0):
+        clock.now = t
+        assert coord.heartbeat(node, [hung.lease_id]) == frozenset()
+    clock.now = 25.0
+    assert coord.heartbeat(node, [hung.lease_id]) == {hung.lease_id}
+
+    status = coord.status(task)
+    assert (status.state, status.error) == (TaskState.PENDING, "exceeded the task's max duration")
+    with pytest.raises(StaleLease):
+        coord.complete(hung.lease_id, b"too late")
+
+
+def test_max_duration_must_be_positive(coord: Coordinator) -> None:
+    with pytest.raises(BadRequest):
+        coord.submit("echo", b"x", {}, max_seconds=0)
+
+
+def test_cancel_fails_a_pending_task_and_revokes_a_running_one(coord: Coordinator) -> None:
+    node = register(coord)
+    running = coord.submit("echo", b"a", {})
+    queued = coord.submit("echo", b"b", {})
+    lease = acquire(coord, node)
+
+    coord.cancel(queued)
+    coord.cancel(running)
+    for task in (running, queued):
+        assert (coord.status(task).state, coord.status(task).error) == (
+            TaskState.FAILED,
+            "cancelled",
+        )
+    assert coord.acquire(node) is None
+    assert coord.heartbeat(node, [lease.lease_id]) == {lease.lease_id}
+    with pytest.raises(StaleLease):
+        coord.complete(lease.lease_id, b"result")
+
+
+def test_cancelling_a_finished_task_changes_nothing(coord: Coordinator) -> None:
+    node = register(coord)
+    task = coord.submit("echo", b"x", {})
+    coord.complete(acquire(coord, node).lease_id, b"ok")
+    coord.cancel(task)
+    assert coord.result(task) == b"ok"
+
+
+def test_finished_tasks_are_forgotten_after_the_retention_period(clock: FakeClock) -> None:
+    coord = Coordinator(CoordinatorConfig(lease_ttl=TTL, retain_finished=100), clock=clock)
+    node = register(coord)
+    done = coord.submit("echo", b"x", {})
+    lease = acquire(coord, node)
+    coord.complete(lease.lease_id, b"ok")
+    clock.now = 50
+    cancelled = coord.submit("echo", b"y", {})
+    coord.cancel(cancelled)
+    waiting = coord.submit("echo", b"z", {})
+
+    clock.now = 100  # 100 s after `done` finished, 50 s after the cancel
+    with pytest.raises(UnknownTask):
+        coord.status(done)
+    with pytest.raises(UnknownLease):
+        coord.complete(lease.lease_id, b"ok")
+    assert coord.status(cancelled).state is TaskState.FAILED
+    clock.now = 150
+    with pytest.raises(UnknownTask):
+        coord.status(cancelled)
+    assert coord.status(waiting).state is TaskState.PENDING  # unfinished work is never dropped
+
+
+def test_nodes_lists_capabilities_running_tasks_and_idle_time(
+    coord: Coordinator, clock: FakeClock
+) -> None:
+    busy, idle = register(coord), register(coord, ("echo", "infer"))
+    coord.submit("echo", b"x", {})
+    acquire(coord, busy)
+    clock.now = 4
+    coord.heartbeat(busy, [])
+
+    nodes = {n.node_id: n for n in coord.nodes()}
+    assert (nodes[busy].leases, nodes[busy].idle_seconds) == (1, 0)
+    assert (nodes[idle].leases, nodes[idle].idle_seconds) == (0, 4)
+    assert nodes[idle].kinds == ["echo", "infer"]
+    assert nodes[idle].capabilities == GPU

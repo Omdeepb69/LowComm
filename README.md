@@ -25,6 +25,12 @@ Connector (`lowcomm.connector`):
   Completing a task is idempotent, and stale results are rejected.
 - Tasks are matched to nodes by workload kind and by numeric capability
   requirements (e.g. minimum VRAM). Capabilities are measured on the node.
+- Owners can cancel tasks, and can give a task a maximum duration after
+  which a hung attempt loses its lease even while its node heartbeats.
+  `lowcomm infer` cancels a job's unfinished tasks when it fails, times out
+  or is interrupted, or when submitting breaks partway.
+- Finished tasks and their results are kept for a retention period (one
+  hour by default), then forgotten, so memory doesn't grow without bound.
 - An HTTP transport. Nodes only make outbound requests. Messages are framed
   as JSON metadata plus a raw payload with a SHA-256 checksum, never pickle.
   Every request needs a room key (see Rooms), unknown keys are rejected, and
@@ -48,7 +54,7 @@ Known limits:
   TLS-terminated traffic (e.g. a tunnel provider) can see them.
 - The client refuses plain HTTP to anything but loopback. TLS comes from a
   tunnel or from the coordinator itself. See
-  [docs/connecting.md](docs/connecting.md) for Tailscale, ngrok and VPS
+  [docs/connecting.md](https://github.com/Omdeepb69/LowComm/blob/main/docs/connecting.md) for Tailscale, ngrok and VPS
   setups; only the VPS mode has run, on a LAN address.
 
 Batch inference (`lowcomm.workloads`):
@@ -66,6 +72,12 @@ Rooms (`lowcomm.connector.rooms`):
   readable only by its owner. Rooms survive a coordinator restart.
 - A **room code** (`lowcomm1:...`) packs the coordinator URL and a key into
   one string.
+- A web dashboard at `http://127.0.0.1:8471/` on the coordinator machine
+  shows each room's nodes (GPUs, GPU memory, CPU, RAM, running tasks, last
+  contact) and the pool's totals. It asks for the admin key. It is served
+  only by the loopback admin server, and refuses requests whose Host header
+  isn't loopback, so a website can't reach it through DNS rebinding.
+  `lowcomm room list` prints the same per node.
 - Rooms are created and closed through a separate admin server that only
   listens on loopback. Closing a room revokes its keys immediately, and its
   nodes exit with an error.
@@ -74,7 +86,7 @@ Command line (`lowcomm`):
 
 ```sh
 export LOWCOMM_ADMIN_KEY=$(lowcomm key)
-lowcomm coordinator                                   # rooms on :8000, admin on 127.0.0.1:8001
+lowcomm coordinator                                   # rooms on :8470, admin on 127.0.0.1:8471
                                                       # (VPS: --host 0.0.0.0 --port 8443 --tls-self-signed)
 lowcomm room create friends --public-url https://<your-tunnel-or-host>
                                                       # prints an OWNER code and a JOIN code
@@ -95,12 +107,13 @@ Trust model. Use rooms with people you trust:
   code shipped in a model repo, refuse local paths unless allowed, and can
   restrict models with `--allow-model`.
 
-Verified so far: Linux, CPU only, all processes on one machine, including a
-run with a real model (SmolLM2-135M-Instruct), both over loopback and over
-pinned TLS on a LAN address. Windows and macOS (including
-Apple GPUs via `--device mps`) are supported in code but have not run yet;
-CI is configured for all three operating systems but has not run.
-GPU and internet runs are untested.
+Verified so far: Linux, CPU only, including a run with a real model
+(SmolLM2-135M-Instruct) over loopback, over pinned TLS on a LAN address, and
+over the internet through an ngrok tunnel (node and submitter on the same
+laptop as the coordinator, so the traffic made a round trip through ngrok).
+Windows and macOS (including Apple GPUs via `--device mps`) are supported in
+code but have not run yet; CI is configured for all three operating systems
+but has not run. GPU runs are untested.
 
 Training workload (`lowcomm.training`):
 - A small GPT (decoder-only transformer) in plain torch.
@@ -111,6 +124,15 @@ Training workload (`lowcomm.training`):
   on a GPU yet.
 
 There is no distributed training yet.
+
+## Install
+
+```sh
+pip install lowcomm                  # library and CLI
+pip install "lowcomm[inference]"     # + transformers, for inference nodes
+pip install "lowcomm[tls]"           # + cryptography, for --tls-self-signed
+pip install --no-deps lowcomm        # Kaggle/Colab: keep their CUDA torch
+```
 
 ## Development
 

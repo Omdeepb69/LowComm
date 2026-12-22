@@ -58,6 +58,17 @@ def test_full_task_lifecycle_over_http(served: ServedRoom) -> None:
     assert owner.result(task) == payload[::-1]
 
 
+def test_owner_can_cancel_and_limit_task_duration_over_http(served: ServedRoom) -> None:
+    owner = served.owner()
+    limited = owner.submit("echo", b"x", {}, max_seconds=0.5)
+    owner.cancel(limited)
+    assert owner.status(limited).error == "cancelled"
+    with pytest.raises(Forbidden):
+        served.joiner().cancel(limited)
+    with pytest.raises(BadRequest):
+        owner.submit("echo", b"x", {}, max_seconds=-1)
+
+
 def test_join_key_can_run_nodes_but_not_submit_or_read(served: ServedRoom) -> None:
     joiner = served.joiner()
     joiner.register({}, ["echo"])
@@ -322,3 +333,72 @@ def test_stalled_heartbeat_gives_up_well_within_the_lease_ttl() -> None:
         with pytest.raises(OSError):
             c.heartbeat("n", [])
         assert time.monotonic() - start < StallsOnHeartbeat.TTL
+
+
+# ---- dashboard ----------------------------------------------------------------
+
+
+def _get(url: str, host: str | None = None) -> tuple[int, dict[str, str], bytes]:
+    request = urllib.request.Request(url, headers={"Host": host} if host else {})
+    try:
+        with urllib.request.urlopen(request, timeout=5) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
+def test_pool_shows_every_room_with_its_live_nodes(admin: tuple[str, RoomRegistry]) -> None:
+    url, registry = admin
+    api = HttpAdminClient(url, key=ADMIN_KEY, timeout=5)
+    room = api.create_room("friends")
+    registry.coordinator(room.room_id).register({"gpu_count": 2.0}, ["infer"])
+
+    [(info, [node])] = api.pool()
+    assert info.name == "friends"
+    assert (node.capabilities, node.kinds, node.leases) == ({"gpu_count": 2.0}, ["infer"], 0)
+
+
+def test_dashboard_page_is_served_with_a_strict_policy(admin: tuple[str, RoomRegistry]) -> None:
+    url, _ = admin
+    status, headers, body = _get(f"{url}/")
+    assert status == 200 and b"lowcomm pool" in body
+    assert "default-src 'none'" in headers["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    assert _get(f"{url}/other")[0] == 404
+
+
+def test_admin_server_refuses_requests_addressed_to_another_host(
+    admin: tuple[str, RoomRegistry],
+) -> None:
+    # DNS rebinding: a website resolving its own name to 127.0.0.1.
+    url, _ = admin
+    port = url.rsplit(":", 1)[1]
+    assert _get(f"{url}/", host="evil.example")[0] == 403
+    assert _get(f"{url}/", host=f"evil.example:{port}")[0] == 403
+    assert _get(f"{url}/", host="127.0.0.1.evil.example")[0] == 403
+    # Any loopback name and port: e.g. viewed through `ssh -L 9000:127.0.0.1:8471`.
+    for host in ("localhost:9000", "127.0.0.1:9000", "[::1]:9000"):
+        assert _get(f"{url}/", host=host)[0] == 200, host
+    request = urllib.request.Request(
+        f"{url}/rpc/list_rooms",
+        data=wire.encode({}),
+        headers={"Authorization": f"Bearer {ADMIN_KEY}", "Host": "evil.example"},
+        method="POST",
+    )
+    with pytest.raises(urllib.error.HTTPError) as info:
+        urllib.request.urlopen(request, timeout=5)
+    assert info.value.code == 403
+
+
+def test_room_server_serves_no_page_and_accepts_any_host(served: ServedRoom) -> None:
+    # It sits behind tunnels, which forward their own public hostname.
+    assert _get(f"{served.url}/")[0] == 404
+    request = urllib.request.Request(
+        f"{served.url}/rpc/status",
+        data=wire.encode({"task_id": "nope"}),
+        headers={"Authorization": f"Bearer {served.room.owner_key}", "Host": "x.ngrok.app"},
+        method="POST",
+    )
+    with pytest.raises(urllib.error.HTTPError) as info:
+        urllib.request.urlopen(request, timeout=5)
+    assert info.value.code == 404  # reached the coordinator: unknown task

@@ -10,6 +10,10 @@ Pure logic: no network, no ML, no threads of its own. Time comes from an
 injected clock so every expiry rule is testable without sleeping. Expiry is
 checked at the start of every operation, so correctness never depends on a
 background sweep having run.
+
+Finished tasks are kept for ``retain_finished`` seconds so their submitter can
+fetch the result, then forgotten, so a long-running coordinator's memory
+doesn't grow without bound.
 """
 
 import secrets
@@ -19,7 +23,14 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from lowcomm.connector.errors import StaleLease, TaskNotDone, UnknownLease, UnknownNode, UnknownTask
+from lowcomm.connector.errors import (
+    BadRequest,
+    StaleLease,
+    TaskNotDone,
+    UnknownLease,
+    UnknownNode,
+    UnknownTask,
+)
 
 Clock = Callable[[], float]
 
@@ -35,12 +46,16 @@ class CoordinatorConfig:
     """Seconds a lease (and a node) survives without being renewed."""
     max_attempts: int = 3
     """Leases a task may be granted before it is marked failed."""
+    retain_finished: float = 3600.0
+    """Seconds a done or failed task (and its result) is kept before it is forgotten."""
 
     def __post_init__(self) -> None:
         if self.lease_ttl <= 0:
             raise ValueError("lease_ttl must be positive")
         if self.max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
+        if self.retain_finished <= 0:
+            raise ValueError("retain_finished must be positive")
 
 
 class TaskState(StrEnum):
@@ -71,6 +86,17 @@ class TaskStatus:
     error: str | None
 
 
+@dataclass(frozen=True)
+class NodeInfo:
+    node_id: str
+    capabilities: dict[str, float]
+    kinds: list[str]
+    idle_seconds: float
+    """Seconds since the node last contacted the coordinator."""
+    leases: int
+    """Tasks the node is running now."""
+
+
 @dataclass
 class _Node:
     capabilities: dict[str, float]
@@ -89,6 +115,7 @@ class _Task:
     kind: str
     payload: bytes
     requirements: dict[str, float]
+    max_seconds: float | None
     state: TaskState = TaskState.PENDING
     attempts: int = 0
     result: bytes | None = None
@@ -100,6 +127,8 @@ class _Lease:
     task_id: str
     node_id: str
     expires_at: float
+    deadline: float
+    """When the task's max duration runs out, heartbeats or not (inf if none)."""
     completed: bool = False
 
 
@@ -115,6 +144,9 @@ class Coordinator:
         self._pending: dict[str, None] = {}  # insertion-ordered set: FIFO queue
         self._active: dict[str, _Lease] = {}
         self._finished: dict[str, _Lease] = {}
+        # Insertion-ordered by time, so the oldest entries are always first.
+        self._retired_tasks: dict[str, float] = {}  # task id -> when it finished
+        self._retired_leases: dict[str, float] = {}  # lease id -> when it ended
 
     # ---- node side -------------------------------------------------------
 
@@ -152,23 +184,25 @@ class Coordinator:
             task.state = TaskState.LEASED
             task.attempts += 1
             lease_id = new_id()
-            self._active[lease_id] = _Lease(task_id, node_id, now + self.config.lease_ttl)
+            deadline = float("inf") if task.max_seconds is None else now + task.max_seconds
+            self._active[lease_id] = _Lease(task_id, node_id, now + self.config.lease_ttl, deadline)
             return Assignment(lease_id, task_id, task.kind, task.payload)
 
     def complete(self, lease_id: str, result: bytes) -> None:
         """Record a result. Repeating a successful call is a no-op, so a node can
         safely retry when the acknowledgement was lost."""
         with self._lock:
-            self._advance()
+            now = self._advance()
             lease = self._lease(lease_id)
             if lease.completed:
                 return
             del self._active[lease_id]
             lease.completed = True
-            self._finished[lease_id] = lease
+            self._end_lease(lease_id, lease, now)
             task = self._tasks[lease.task_id]
             task.state = TaskState.DONE
             task.result = result
+            self._retired_tasks[lease.task_id] = now
 
     def fail(self, lease_id: str, reason: str) -> None:
         """Give the task back. Failing a lease that is already gone is a no-op."""
@@ -179,17 +213,40 @@ class Coordinator:
             lease = self._lease(lease_id)
             if lease.completed:
                 raise StaleLease(f"lease {lease_id} already completed its task")
-            self._release(lease_id, reason)
+            self._release(lease_id, reason, self.clock())
 
     # ---- submitter side --------------------------------------------------
 
-    def submit(self, kind: str, payload: bytes, requirements: Mapping[str, float]) -> str:
+    def submit(
+        self,
+        kind: str,
+        payload: bytes,
+        requirements: Mapping[str, float],
+        max_seconds: float | None = None,
+    ) -> str:
+        """Queue a task. With ``max_seconds``, an attempt that runs longer loses
+        its lease even while its node keeps heartbeating (a hung workload)."""
+        if max_seconds is not None and not max_seconds > 0:
+            raise BadRequest("max_seconds must be positive")
         with self._lock:
             self._advance()
             task_id = new_id()
-            self._tasks[task_id] = _Task(kind, payload, dict(requirements))
+            self._tasks[task_id] = _Task(kind, payload, dict(requirements), max_seconds)
             self._pending[task_id] = None
             return task_id
+
+    def cancel(self, task_id: str) -> None:
+        """Stop a task: it fails with "cancelled" and its node's lease is revoked.
+        Cancelling a finished task is a no-op."""
+        with self._lock:
+            now = self._advance()
+            task = self._task(task_id)
+            if task.state in (TaskState.DONE, TaskState.FAILED):
+                return
+            self._pending.pop(task_id, None)
+            for lease_id in [i for i, lease in self._active.items() if lease.task_id == task_id]:
+                self._end_lease(lease_id, self._active.pop(lease_id), now)
+            self._fail_task(task_id, task, "cancelled", now)
 
     def status(self, task_id: str) -> TaskStatus:
         with self._lock:
@@ -205,6 +262,24 @@ class Coordinator:
                 raise TaskNotDone(f"task {task_id} is {task.state}")
             return task.result
 
+    def nodes(self) -> list[NodeInfo]:
+        """The live nodes, oldest registration first."""
+        with self._lock:
+            now = self._advance()
+            leases = {node_id: 0 for node_id in self._nodes}
+            for lease in self._active.values():
+                leases[lease.node_id] = leases.get(lease.node_id, 0) + 1
+            return [
+                NodeInfo(
+                    node_id,
+                    dict(node.capabilities),
+                    sorted(node.kinds),
+                    now - node.last_seen,
+                    leases[node_id],
+                )
+                for node_id, node in self._nodes.items()
+            ]
+
     def stats(self) -> dict[str, int]:
         """Live node count and task counts by state."""
         with self._lock:
@@ -217,25 +292,49 @@ class Coordinator:
     # ---- internals (caller holds the lock) -------------------------------
 
     def _advance(self) -> float:
-        """Expire overdue leases and silent nodes as of now."""
+        """Expire overdue leases and silent nodes, and forget old finished
+        tasks, as of now."""
         now = self.clock()
-        for lease_id in [i for i, lease in self._active.items() if lease.expires_at <= now]:
-            self._release(lease_id, "lease expired")
+        for lease_id, lease in list(self._active.items()):
+            if lease.deadline <= now:
+                self._release(lease_id, "exceeded the task's max duration", now)
+            elif lease.expires_at <= now:
+                self._release(lease_id, "lease expired", now)
         ttl = self.config.lease_ttl
         for node_id in [i for i, node in self._nodes.items() if node.last_seen + ttl <= now]:
             del self._nodes[node_id]
+        cutoff = now - self.config.retain_finished
+        for retired, table in (
+            (self._retired_tasks, self._tasks),
+            (self._retired_leases, self._finished),
+        ):
+            while retired and next(iter(retired.values())) <= cutoff:
+                key = next(iter(retired))
+                del retired[key]
+                del table[key]
         return now
 
-    def _release(self, lease_id: str, reason: str) -> None:
+    def _release(self, lease_id: str, reason: str, now: float) -> None:
         lease = self._active.pop(lease_id)
-        self._finished[lease_id] = lease
+        self._end_lease(lease_id, lease, now)
         task = self._tasks[lease.task_id]
-        task.error = reason
         if task.attempts >= self.config.max_attempts:
-            task.state = TaskState.FAILED
+            self._fail_task(lease.task_id, task, reason, now)
         else:
+            task.error = reason
             task.state = TaskState.PENDING
             self._pending[lease.task_id] = None
+
+    def _end_lease(self, lease_id: str, lease: _Lease, now: float) -> None:
+        # Ended leases are remembered for a while, so a late complete or fail
+        # gets a clear StaleLease instead of UnknownLease.
+        self._finished[lease_id] = lease
+        self._retired_leases[lease_id] = now
+
+    def _fail_task(self, task_id: str, task: _Task, reason: str, now: float) -> None:
+        task.state = TaskState.FAILED
+        task.error = reason
+        self._retired_tasks[task_id] = now
 
     def _touch(self, node_id: str, now: float) -> _Node:
         node = self._nodes.get(node_id)

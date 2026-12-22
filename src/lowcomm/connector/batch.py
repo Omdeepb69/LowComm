@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Protocol
 
 from lowcomm.connector.coordinator import TaskState, TaskStatus
+from lowcomm.connector.errors import ConnectorError
 
 log = logging.getLogger(__name__)
 
@@ -14,7 +15,14 @@ log = logging.getLogger(__name__)
 class SubmitterAPI(Protocol):
     """What a submitter needs from a coordinator, in-process or over the network."""
 
-    def submit(self, kind: str, payload: bytes, requirements: Mapping[str, float]) -> str: ...
+    def submit(
+        self,
+        kind: str,
+        payload: bytes,
+        requirements: Mapping[str, float],
+        max_seconds: float | None = None,
+    ) -> str: ...
+    def cancel(self, task_id: str) -> None: ...
     def status(self, task_id: str) -> TaskStatus: ...
     def result(self, task_id: str) -> bytes: ...
 
@@ -26,9 +34,32 @@ class JobFailed(Exception):
 
 
 def submit_all(
-    api: SubmitterAPI, kind: str, payloads: Iterable[bytes], requirements: Mapping[str, float]
+    api: SubmitterAPI,
+    kind: str,
+    payloads: Iterable[bytes],
+    requirements: Mapping[str, float],
+    max_seconds: float | None = None,
 ) -> list[str]:
-    return [api.submit(kind, payload, requirements) for payload in payloads]
+    """Submit every payload. If one submit fails, the tasks already submitted
+    are cancelled (best effort) so they don't keep using node time."""
+    task_ids: list[str] = []
+    try:
+        for payload in payloads:
+            task_ids.append(api.submit(kind, payload, requirements, max_seconds))
+    except BaseException:
+        cancel_all(api, task_ids)
+        raise
+    return task_ids
+
+
+def cancel_all(api: SubmitterAPI, task_ids: Iterable[str]) -> None:
+    """Cancel tasks, best effort: a task that can't be reached is logged and skipped.
+    Finished tasks are unaffected."""
+    for task_id in task_ids:
+        try:
+            api.cancel(task_id)
+        except (OSError, ConnectorError) as e:
+            log.warning("could not cancel task %s: %s", task_id, e)
 
 
 def gather(

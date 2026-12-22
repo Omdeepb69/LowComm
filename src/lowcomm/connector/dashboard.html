@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>lowcomm pool</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: oklch(0.972 0.006 235);
+    --sheet: oklch(0.988 0.004 235);
+    --ink: oklch(0.33 0.085 258);
+    --ink-strong: oklch(0.26 0.1 260);
+    --ink-muted: oklch(0.5 0.045 255);
+    --ink-faint: color-mix(in oklch, var(--ink) 9%, transparent);
+    --rule: color-mix(in oklch, var(--ink) 26%, transparent);
+    --signal: oklch(0.56 0.19 32);
+    --on-ink: var(--sheet);
+    --ring: color-mix(in oklch, var(--ink) 55%, transparent);
+    --shadow: 0 1px 0 color-mix(in oklch, var(--ink) 10%, transparent),
+              0 12px 32px -18px color-mix(in oklch, var(--ink) 40%, transparent);
+
+    --mono: "JetBrains Mono", "IBM Plex Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: "Inter", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+    --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 0.75rem; --space-4: 1rem;
+    --space-6: 1.5rem; --space-8: 2rem; --space-12: 3rem;
+    --radius: 0.25rem;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --dur-press: 120ms; --dur-hover: 150ms;
+    --flow-period: 1.2s;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --paper: oklch(0.255 0.075 258);
+      --sheet: oklch(0.285 0.08 257);
+      --ink: oklch(0.9 0.035 235);
+      --ink-strong: oklch(0.97 0.02 230);
+      --ink-muted: oklch(0.74 0.045 240);
+      --ink-faint: color-mix(in oklch, var(--ink) 8%, transparent);
+      --rule: color-mix(in oklch, var(--ink) 28%, transparent);
+      --signal: oklch(0.78 0.14 55);
+      --on-ink: oklch(0.255 0.075 258);
+      --shadow: 0 16px 40px -22px oklch(0.1 0.05 260 / 0.8);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; min-block-size: 100dvh; color: var(--ink);
+    font: 400 0.9375rem/1.5 var(--sans); font-kerning: normal;
+    background-color: var(--paper);
+    background-image:
+      linear-gradient(var(--ink-faint) 1px, transparent 1px),
+      linear-gradient(90deg, var(--ink-faint) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  main {
+    max-inline-size: 76rem; margin-inline: auto;
+    padding: var(--space-8) var(--space-4) max(var(--space-12), env(safe-area-inset-bottom));
+  }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--ink-muted); }
+  code { font: 0.8125rem/1.4 var(--mono); }
+
+  .masthead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
+  .wordmark { display: flex; align-items: baseline; gap: var(--space-3); margin: 0; }
+  .wordmark b { font: 700 1.375rem/1.1 var(--mono); letter-spacing: -0.03em; color: var(--ink-strong); }
+  .wordmark span { font-size: 0.875rem; font-weight: 400; color: var(--ink-muted); }
+  .live { display: flex; align-items: center; gap: var(--space-3); font-size: 0.8125rem; }
+  .live-dot { inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: var(--ink); }
+  body[data-state="stale"] .live-dot { background: var(--signal); }
+  body[data-state="stale"] #updated { color: var(--signal); }
+
+  button {
+    font: 600 0.875rem/1 var(--sans); cursor: pointer; border-radius: var(--radius);
+    padding: var(--space-3) var(--space-4); min-block-size: 2.75rem;
+    transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-hover) ease, color var(--dur-hover) ease;
+  }
+  button:active { transform: scale(0.97); }
+  .primary { border: 0; background: var(--ink-strong); color: var(--on-ink); }
+  .quiet { border: 1px solid var(--rule); background: transparent; color: var(--ink-muted); min-block-size: 2.25rem; padding: var(--space-2) var(--space-3); }
+  @media (hover: hover) and (pointer: fine) {
+    .primary:hover { background: color-mix(in oklch, var(--ink-strong) 86%, var(--paper)); }
+    .quiet:hover { color: var(--ink); border-color: var(--ink-muted); }
+  }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+  .sheet {
+    position: relative; background: var(--sheet); box-shadow: var(--shadow);
+    border: 1px solid var(--rule); outline: 1px solid var(--rule); outline-offset: 4px;
+    margin-block: var(--space-8);
+  }
+  .zones { display: flex; justify-content: space-around; padding-block: var(--space-1); border-block-end: 1px solid var(--rule);
+           font: 0.6875rem/1 var(--mono); color: var(--ink-muted); }
+  .sheet-body { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; }
+  @media (max-width: 52rem) { .sheet-body { grid-template-columns: 1fr; } }
+
+  .schematic { padding: var(--space-4); border-inline-end: 1px solid var(--rule); }
+  @media (max-width: 52rem) { .schematic { border-inline-end: 0; border-block-end: 1px solid var(--rule); } }
+  .schematic svg { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 760 / 560; overflow: visible; }
+  .placeholder { display: grid; place-items: center; aspect-ratio: 760 / 560; color: var(--ink-muted); text-align: center; padding: var(--space-6); }
+  body[data-state="stale"] .schematic svg { opacity: 0.55; filter: grayscale(0.6); }
+
+  svg text { font-family: var(--mono); fill: var(--ink); }
+  .wire { stroke: var(--ink); stroke-width: 1.25; fill: none; opacity: 0.7; }
+  .wire.busy { stroke-width: 2; opacity: 1; stroke-dasharray: 6 6; animation: flow var(--flow-period) linear infinite; }
+  .wire.silent { stroke: var(--signal); stroke-dasharray: 2 5; opacity: 1; }
+  @keyframes flow { to { stroke-dashoffset: -12; } }
+  .arc { stroke: var(--ink-muted); stroke-width: 1; fill: none; }
+  .arc-label { font-size: 13px; font-weight: 700; fill: var(--ink-strong); }
+  .arc-sub { font-size: 11px; fill: var(--ink-muted); }
+  .hub rect { fill: var(--ink-strong); }
+  .hub text { fill: var(--on-ink); font-size: 12px; font-weight: 700; }
+  .hub-caption { font-size: 11px; fill: var(--ink-muted); }
+  .chip { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.5; }
+  .pin { stroke: var(--ink); stroke-width: 1.5; }
+  .node.busy .chip { fill: var(--ink-strong); stroke: var(--ink-strong); }
+  .node.busy .chip-text { fill: var(--on-ink); }
+  .node.silent .chip { stroke: var(--signal); stroke-dasharray: 3 2; }
+  .node.silent .ref { fill: var(--signal); }
+  .chip-text { font-size: 10px; font-weight: 700; }
+  .ref { font-size: 11px; font-weight: 700; }
+  .node.lit .chip { stroke-width: 3; }
+  .node.lit .ref { text-decoration: underline; }
+
+  .title-block { display: grid; grid-template-columns: 1fr 1fr; align-content: start; margin: 0; }
+  .cell { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); min-inline-size: 0; }
+  .cell:nth-child(odd) { border-inline-end: 1px solid var(--rule); }
+  .cell.wide { grid-column: 1 / -1; border-inline-end: 0; }
+  .cell dt { font: 600 0.6875rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+  .cell dd { margin: var(--space-1) 0 0; font: 700 1.375rem/1.15 var(--mono); letter-spacing: -0.02em; color: var(--ink-strong);
+             font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .cell dd small { font-size: 0.8125rem; font-weight: 400; color: var(--ink-muted); letter-spacing: 0; }
+  .cell dd.warn, .cell dd.warn small { color: var(--signal); }
+  .cell.wide dd { font-size: 0.875rem; font-weight: 400; letter-spacing: 0; color: var(--ink); }
+  .legend { display: grid; gap: var(--space-2); padding: var(--space-4); font-size: 0.8125rem; color: var(--ink-muted); }
+  .legend div { display: flex; align-items: center; gap: var(--space-3); }
+  .legend svg { flex: none; }
+
+  .room { margin-block: var(--space-8); }
+  .room-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-4); flex-wrap: wrap;
+               padding-block-end: var(--space-2); border-block-end: 2px solid var(--ink); }
+  .room-head h2 { margin: 0; font: 700 1rem/1.25 var(--mono); color: var(--ink-strong); letter-spacing: -0.01em; }
+  .room-head h2 code { font-weight: 400; color: var(--ink-muted); margin-inline-start: var(--space-2); }
+  .counts { display: flex; gap: var(--space-4); margin: 0; font-size: 0.8125rem; color: var(--ink-muted); flex-wrap: wrap; }
+  .counts div { display: flex; gap: var(--space-1); }
+  .counts dt { order: 2; }
+  .counts dd { margin: 0; font: 700 0.8125rem/1.5 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+  .counts dd.warn { color: var(--signal); }
+  .table-wrap { overflow-x: auto; background: var(--sheet); border: 1px solid var(--rule); border-block-start: 0; }
+  table { inline-size: 100%; border-collapse: collapse; font-size: 0.875rem; }
+  th, td { padding: var(--space-2) var(--space-4); text-align: start; white-space: nowrap; border-block-end: 1px solid var(--ink-faint); }
+  th { font: 600 0.6875rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+  td { font-variant-numeric: tabular-nums; }
+  th.r, td.r { text-align: end; }
+  tbody tr:last-child td { border-block-end: 0; }
+  tbody tr.lit { background: var(--ink-faint); }
+  .ref-cell { font: 700 0.8125rem/1 var(--mono); color: var(--ink-strong); }
+  .state { font: 600 0.75rem/1 var(--mono); }
+  .state.busy { color: var(--ink-strong); }
+  .state.busy::before { content: "▶ "; }
+  .state.idle { color: var(--ink-muted); }
+  .state.silent { color: var(--signal); }
+  .empty { margin: 0; padding: var(--space-4); background: var(--sheet); border: 1px solid var(--rule); border-block-start: 0; color: var(--ink-muted); }
+  .wl { overflow: hidden; text-overflow: ellipsis; max-inline-size: 18rem; }
+
+  .signin { max-inline-size: 30rem; margin: 12vh auto 0; }
+  .signin .sheet { margin: 0; }
+  .signin form { display: grid; gap: var(--space-3); padding: var(--space-6); }
+  .signin .wordmark { margin-block-end: var(--space-4); }
+  .signin label { font: 600 0.75rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+  .signin input {
+    font: 1rem/1.4 var(--mono); padding: var(--space-3); border-radius: var(--radius);
+    border: 1px solid var(--ink-muted); background: var(--paper); color: var(--ink-strong); min-block-size: 2.75rem;
+  }
+  .signin input[aria-invalid="true"] { border-color: var(--signal); }
+  .hint { margin: 0; font-size: 0.8125rem; color: var(--ink-muted); text-wrap: pretty; }
+  .error { margin: 0; font-size: 0.875rem; color: var(--signal); }
+  .error:empty { display: none; }
+  .banner { padding: var(--space-3) var(--space-4); margin-block-start: var(--space-6);
+            border: 1px solid var(--signal); color: var(--signal); background: var(--sheet); font-size: 0.875rem; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .wire.busy { animation: none; stroke-dasharray: none; }
+    button:active { transform: none; }
+  }
+</style>
+</head>
+<body data-state="loading">
+<main>
+  <section class="signin" id="signin" hidden aria-labelledby="signin-title">
+    <div class="sheet">
+      <div class="zones" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span></div>
+      <form id="login" novalidate>
+        <h1 class="wordmark" id="signin-title"><b>lowcomm</b><span>pool schematic</span></h1>
+        <label for="key">Admin key</label>
+        <input id="key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off"
+               enterkeyhint="go" aria-describedby="key-hint key-error" required>
+        <p class="hint" id="key-hint">The <code>LOWCOMM_ADMIN_KEY</code> this coordinator was started with. Kept for this tab only.</p>
+        <p class="error" id="key-error" role="alert"></p>
+        <button class="primary" type="submit">Show pool</button>
+      </form>
+    </div>
+  </section>
+
+  <div id="app" hidden>
+    <header class="masthead">
+      <h1 class="wordmark"><b>lowcomm</b><span>pool schematic</span></h1>
+      <div class="live">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="updated" class="num muted">connecting</span>
+        <button class="quiet" type="button" id="forget">Forget key</button>
+      </div>
+    </header>
+    <div class="banner" id="banner" role="alert" hidden></div>
+
+    <section class="sheet" aria-label="Pool overview">
+      <div class="zones" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span></div>
+      <div class="sheet-body">
+        <div class="schematic" id="schematic">
+          <div class="placeholder">Connecting to the coordinator</div>
+        </div>
+        <div>
+          <dl class="title-block" id="totals"></dl>
+          <div class="legend">
+            <div><svg width="40" height="12" aria-hidden="true"><line class="wire" x1="0" y1="6" x2="40" y2="6"/></svg>Idle node</div>
+            <div><svg width="40" height="12" aria-hidden="true"><line class="wire busy" x1="0" y1="6" x2="40" y2="6"/></svg>Running a task</div>
+            <div><svg width="40" height="12" aria-hidden="true"><line class="wire silent" x1="0" y1="6" x2="40" y2="6"/></svg>Missed heartbeats</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="rooms"></div>
+  </div>
+</main>
+
+<script>
+"use strict";
+// Talks to the admin server's RPC endpoint in lowcomm's wire format:
+// "LCW" | u8 version | u32 LE meta length | SHA-256 of payload | JSON meta | payload.
+// Node-supplied values are only ever set as text (textContent, SVG text), never as HTML.
+
+const HEADER = 40;
+const REFRESH_MS = 2000;
+const FLOW_PERIOD_MS = 1200;
+const KEY_ITEM = "lowcomm-admin-key";
+const SVG_NS = "http://www.w3.org/2000/svg";
+const VIEW = { w: 760, h: 560 };
+const $ = (id) => document.getElementById(id);
+let timer = null;
+let lastPool = null;
+let lastUpdated = null;
+let litRef = null;
+
+function storedKey() { try { return sessionStorage.getItem(KEY_ITEM); } catch { return null; } }
+function storeKey(key) {
+  try { key ? sessionStorage.setItem(KEY_ITEM, key) : sessionStorage.removeItem(KEY_ITEM); } catch {}
+}
+
+async function rpc(method, meta, key) {
+  const body = new TextEncoder().encode(JSON.stringify(meta));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(0)));
+  const frame = new Uint8Array(HEADER + body.length);
+  frame.set([76, 67, 87, 1]);
+  new DataView(frame.buffer).setUint32(4, body.length, true);
+  frame.set(digest, 8);
+  frame.set(body, HEADER);
+  const response = await fetch(`/rpc/${method}`, {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${key}`, "Content-Type": "application/octet-stream" },
+    body: frame,
+  });
+  const reply = new Uint8Array(await response.arrayBuffer());
+  if (reply.length < HEADER || String.fromCharCode(...reply.subarray(0, 3)) !== "LCW") {
+    throw new Error(`HTTP ${response.status} from something other than lowcomm`);
+  }
+  const length = new DataView(reply.buffer).getUint32(4, true);
+  const out = JSON.parse(new TextDecoder().decode(reply.subarray(HEADER, HEADER + length)));
+  if (!response.ok) {
+    const error = new Error(out.message || `HTTP ${response.status}`);
+    error.unauthorized = response.status === 401;
+    throw error;
+  }
+  return out;
+}
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+  node.append(...children);
+  return node;
+}
+function svg(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+  node.append(...children);
+  return node;
+}
+
+const GB = 1e9;
+const fmtGB = (bytes) => (bytes / GB).toFixed(bytes >= 100 * GB ? 0 : 1);
+const fmtNum = (n) => Number.isInteger(n) ? String(n) : n.toFixed(1);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const cap = (node, name) => node.capabilities[name] ?? 0;
+const nodeState = (node, room) =>
+  node.idle_seconds > room.lease_ttl / 2 ? "silent" : node.leases ? "busy" : "idle";
+function hardware(node) {
+  const gpus = cap(node, "gpu_count");
+  if (!gpus) return `CPU only, ${fmtNum(cap(node, "cpu_count"))} cores`;
+  return `${fmtNum(gpus)} GPU, ${fmtGB(cap(node, "gpu_vram_bytes"))} GB`;
+}
+
+// Nodes are numbered N1, N2, ... across rooms, like parts on a schematic.
+function withRefs(pool) {
+  let n = 0;
+  return pool.rooms.map((room) => ({
+    ...room,
+    nodes: room.nodes.map((node) => ({ ...node, ref: `N${++n}` })),
+  }));
+}
+
+function polar(cx, cy, r, angle) { return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)]; }
+function arcPath(cx, cy, r, a0, a1) {
+  const [x0, y0] = polar(cx, cy, r, a0);
+  const [x1, y1] = polar(cx, cy, r, a1);
+  return `M ${x0} ${y0} A ${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1}`;
+}
+const anchorFor = (angle) => Math.cos(angle) > 0.25 ? "start" : Math.cos(angle) < -0.25 ? "end" : "middle";
+
+function drawSchematic(rooms) {
+  const cx = VIEW.w / 2, cy = VIEW.h / 2;
+  const nodeR = 175, arcR = 222, labelR = 246;
+  const total = rooms.reduce((sum, r) => sum + Math.max(1, r.nodes.length), 0);
+  const slot = (2 * Math.PI) / Math.max(1, total);
+  // Re-drawn every refresh: start the dash flow where the last drawing left off.
+  const flowDelay = `${-(performance.now() % FLOW_PERIOD_MS)}ms`;
+  const nodeCount = rooms.reduce((sum, r) => sum + r.nodes.length, 0);
+  const root = svg("svg", {
+    viewBox: `0 0 ${VIEW.w} ${VIEW.h}`, role: "img",
+    "aria-label": `Star topology: the coordinator with ${plural(nodeCount, "node")} in ${plural(rooms.length, "room")}. Details in the parts lists below.`,
+  });
+  const wires = svg("g"), parts = svg("g");
+  root.append(wires, parts);
+
+  let angle = -Math.PI / 2 - (Math.max(1, rooms[0]?.nodes.length ?? 1) * slot) / 2;
+  for (const room of rooms) {
+    const span = Math.max(1, room.nodes.length) * slot;
+    const gap = Math.min(slot * 0.18, 0.12);
+    if (span < 2 * Math.PI - 0.01) {
+      parts.append(svg("path", { class: "arc", d: arcPath(cx, cy, arcR, angle + gap, angle + span - gap) }));
+    }
+    const mid = angle + span / 2;
+    const [lx, ly] = polar(cx, cy, labelR, mid);
+    const lowered = Math.sin(mid) > 0.3 ? 12 : 0;
+    const label = svg("text", { x: lx, y: ly + lowered, "text-anchor": anchorFor(mid) });
+    label.append(svg("tspan", { class: "arc-label" }, room.name));
+    label.append(svg("tspan", { class: "arc-sub", x: lx, dy: 15 },
+      room.nodes.length ? plural(room.nodes.length, "node") : "no nodes"));
+    parts.append(label);
+
+    room.nodes.forEach((node, i) => {
+      const a = angle + (i + 0.5) * slot;
+      const [x, y] = polar(cx, cy, nodeR, a);
+      const [hx, hy] = polar(cx, cy, 40, a);
+      const state = nodeState(node, room);
+      const wire = svg("line", { class: `wire ${state}`, x1: hx, y1: hy, x2: x, y2: y });
+      if (state === "busy") wire.style.animationDelay = flowDelay;
+      wires.append(wire);
+      parts.append(drawNode(node, state, x, y, a));
+    });
+    angle += span;
+  }
+
+  const hub = svg("g", { class: "hub" });
+  hub.append(svg("rect", { x: cx - 34, y: cy - 22, width: 68, height: 44, rx: 2 }));
+  hub.append(svg("text", { x: cx, y: cy + 4, "text-anchor": "middle" }, "COORD"));
+  parts.append(hub);
+  if (!rooms.length) {
+    parts.append(svg("text", { class: "hub-caption", x: cx, y: cy + 60, "text-anchor": "middle" },
+      "No rooms yet: lowcomm room create NAME --public-url URL"));
+  }
+  return root;
+}
+
+function drawNode(node, state, x, y, angle) {
+  const gpus = cap(node, "gpu_count");
+  const g = svg("g", { class: `node ${state}`, "data-ref": node.ref });
+  const status = state === "busy" ? `running ${node.leases}` : state;
+  g.append(svg("title", {}, `${node.ref} ${node.node_id.slice(0, 8)}: ${hardware(node)}, ${status}`));
+  if (gpus) {
+    const w = 38, h = 24;
+    for (let p = 0; p < 4; p++) {
+      const px = x - w / 2 + 6 + p * ((w - 12) / 3);
+      g.append(svg("line", { class: "pin", x1: px, y1: y - h / 2 - 5, x2: px, y2: y - h / 2 }));
+      g.append(svg("line", { class: "pin", x1: px, y1: y + h / 2, x2: px, y2: y + h / 2 + 5 }));
+    }
+    g.append(svg("rect", { class: "chip", x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 1.5 }));
+    g.append(svg("text", { class: "chip-text", x, y: y + 3.5, "text-anchor": "middle" }, gpus > 1 ? `GPU×${fmtNum(gpus)}` : "GPU"));
+  } else {
+    g.append(svg("circle", { class: "chip", cx: x, cy: y, r: 11 }));
+    g.append(svg("text", { class: "chip-text", x, y: y + 3.5, "text-anchor": "middle" }, "C"));
+  }
+  const [rx, ry] = polar(x, y, gpus ? 32 : 22, angle);
+  g.append(svg("text", { class: "ref", x: rx, y: ry + 4, "text-anchor": anchorFor(angle) }, node.ref));
+  return g;
+}
+
+function cell(label, value, unit = "", { wide = false, warn = false } = {}) {
+  const dd = el("dd", warn ? { class: "warn" } : {}, value);
+  if (unit) dd.append(" ", el("small", {}, unit));
+  return el("div", { class: wide ? "cell wide" : "cell" }, el("dt", {}, label), dd);
+}
+
+function drawTotals(rooms) {
+  const nodes = rooms.flatMap((r) => r.nodes);
+  const sum = (name) => nodes.reduce((s, n) => s + cap(n, name), 0);
+  const tasks = (state) => rooms.reduce((s, r) => s + (r.stats[state] ?? 0), 0);
+  const silent = rooms.reduce((s, r) => s + r.nodes.filter((n) => nodeState(n, r) === "silent").length, 0);
+  $("totals").replaceChildren(
+    cell("Nodes", String(nodes.length), silent ? `${silent} silent` : "", { warn: silent > 0 }),
+    cell("Rooms", String(rooms.length)),
+    cell("GPUs", fmtNum(sum("gpu_count"))),
+    cell("GPU memory", fmtGB(sum("gpu_vram_bytes")), "GB"),
+    cell("CPU cores", fmtNum(sum("cpu_count"))),
+    cell("RAM", fmtGB(sum("ram_bytes")), "GB"),
+    cell("Running", String(tasks("leased"))),
+    cell("Queued", String(tasks("pending"))),
+    cell("Done", String(tasks("done"))),
+    cell("Failed", String(tasks("failed")), "", { warn: tasks("failed") > 0 }),
+    cell("Coordinator", location.host, "", { wide: true }),
+  );
+}
+
+function drawRoom(room) {
+  const s = room.stats;
+  const count = (label, value, warn = false) =>
+    el("div", {}, el("dt", {}, label), el("dd", warn ? { class: "warn" } : {}, String(value)));
+  const head = el("div", { class: "room-head" },
+    el("h2", {}, room.name, el("code", {}, room.room_id.slice(0, 8))),
+    el("dl", { class: "counts" },
+      count("queued", s.pending), count("running", s.leased), count("done", s.done), count("failed", s.failed, s.failed > 0)));
+  if (!room.nodes.length) {
+    return el("section", { class: "room", "aria-label": `Room ${room.name}` }, head,
+      el("p", { class: "empty" }, "No nodes in this room yet. Start one with its join code: ", el("code", {}, "lowcomm node")));
+  }
+  const cols = [["Ref"], ["Node"], ["GPUs", "r"], ["GPU mem", "r"], ["Compute", "r"], ["CPU", "r"], ["RAM", "r"], ["State"], ["Last seen", "r"], ["Workloads"]];
+  const header = el("tr", {}, ...cols.map(([name, cls]) => el("th", cls ? { class: cls, scope: "col" } : { scope: "col" }, name)));
+  const rows = room.nodes.map((node) => {
+    const state = nodeState(node, room);
+    const compute = cap(node, "gpu_compute_capability");
+    const vram = cap(node, "gpu_vram_bytes");
+    const workloads = node.kinds.join(", ");
+    return el("tr", { "data-ref": node.ref },
+      el("td", { class: "ref-cell" }, node.ref),
+      el("td", {}, el("code", {}, node.node_id.slice(0, 8))),
+      el("td", { class: "r" }, fmtNum(cap(node, "gpu_count"))),
+      el("td", { class: "r" }, vram ? `${fmtGB(vram)} GB` : "–"),
+      el("td", { class: "r" }, compute ? compute.toFixed(1) : "–"),
+      el("td", { class: "r" }, fmtNum(cap(node, "cpu_count"))),
+      el("td", { class: "r" }, `${fmtGB(cap(node, "ram_bytes"))} GB`),
+      el("td", {}, el("span", { class: `state ${state}` }, state === "busy" ? `running ${node.leases}` : state)),
+      el("td", { class: "r" }, `${node.idle_seconds.toFixed(0)} s ago`),
+      el("td", { class: "wl", title: workloads }, workloads));
+  });
+  return el("section", { class: "room", "aria-label": `Room ${room.name}` }, head,
+    el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, header), el("tbody", {}, ...rows))));
+}
+
+function highlight(ref) {
+  litRef = ref;
+  for (const node of document.querySelectorAll("[data-ref]")) {
+    node.classList.toggle("lit", node.getAttribute("data-ref") === ref);
+  }
+}
+
+function render(pool) {
+  const rooms = withRefs(pool);
+  $("schematic").replaceChildren(drawSchematic(rooms));
+  drawTotals(rooms);
+  $("rooms").replaceChildren(...rooms.map(drawRoom));
+  if (litRef) highlight(litRef);
+}
+
+async function refresh() {
+  const key = storedKey();
+  if (!key) return showSignin();
+  try {
+    lastPool = await rpc("pool", {}, key);
+    lastUpdated = new Date();
+    render(lastPool);
+    showApp();
+    document.body.dataset.state = "live";
+    $("banner").hidden = true;
+    $("updated").textContent = `live, ${lastUpdated.toLocaleTimeString()}`;
+  } catch (error) {
+    if (error.unauthorized) {
+      storeKey(null);
+      return showSignin("That key was rejected. Check LOWCOMM_ADMIN_KEY on this machine.");
+    }
+    showApp();
+    document.body.dataset.state = "stale";
+    $("updated").textContent = lastUpdated ? `last update ${lastUpdated.toLocaleTimeString()}` : "not connected";
+    $("banner").hidden = false;
+    $("banner").textContent = `Coordinator unreachable (${error.message}). ${lastPool ? "Showing the last known state. " : ""}Retrying every ${REFRESH_MS / 1000} s.`;
+  }
+  timer = setTimeout(refresh, REFRESH_MS);
+}
+
+function showApp() { $("signin").hidden = true; $("app").hidden = false; }
+
+function showSignin(message = "") {
+  clearTimeout(timer);
+  lastPool = null;
+  lastUpdated = null;
+  $("app").hidden = true;
+  $("signin").hidden = false;
+  $("key-error").textContent = message;
+  $("key").setAttribute("aria-invalid", message ? "true" : "false");
+  $("key").focus();
+}
+
+$("login").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const key = $("key").value.trim();
+  if (!key) {
+    $("key-error").textContent = "Enter the admin key.";
+    $("key").setAttribute("aria-invalid", "true");
+    return;
+  }
+  storeKey(key);
+  $("key").value = "";
+  clearTimeout(timer);
+  refresh();
+});
+
+$("forget").addEventListener("click", () => { storeKey(null); showSignin(); });
+
+for (const container of [$("schematic"), $("rooms")]) {
+  container.addEventListener("pointerover", (event) => {
+    const target = event.target.closest?.("[data-ref]");
+    highlight(target ? target.getAttribute("data-ref") : null);
+  });
+  container.addEventListener("pointerleave", () => highlight(null));
+}
+
+refresh();
+</script>
+</body>
+</html>

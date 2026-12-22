@@ -1,5 +1,9 @@
+import tomllib
+from pathlib import Path
+
 import lowcomm
 
 
 def test_version_comes_from_installed_metadata() -> None:
-    assert lowcomm.__version__ == "0.1.0"
+    pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    assert lowcomm.__version__ == pyproject["project"]["version"]

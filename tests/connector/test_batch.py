@@ -1,10 +1,10 @@
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 
 import pytest
 
-from lowcomm.connector.batch import JobFailed, gather, submit_all
-from lowcomm.connector.coordinator import Coordinator, CoordinatorConfig, TaskStatus
+from lowcomm.connector.batch import JobFailed, cancel_all, gather, submit_all
+from lowcomm.connector.coordinator import Coordinator, CoordinatorConfig, TaskState, TaskStatus
 
 
 @pytest.fixture
@@ -62,8 +62,17 @@ class FlakyAPI:
             self.failures -= 1
             raise ConnectionResetError("link dropped")
 
-    def submit(self, kind: str, payload: bytes, requirements: Mapping[str, float]) -> str:
-        return self.inner.submit(kind, payload, requirements)
+    def submit(
+        self,
+        kind: str,
+        payload: bytes,
+        requirements: Mapping[str, float],
+        max_seconds: float | None = None,
+    ) -> str:
+        return self.inner.submit(kind, payload, requirements, max_seconds)
+
+    def cancel(self, task_id: str) -> None:
+        self.inner.cancel(task_id)
 
     def status(self, task_id: str) -> TaskStatus:
         self._maybe_drop()
@@ -81,3 +90,21 @@ def test_network_failures_while_waiting_are_waited_out(coord: Coordinator) -> No
 
     out = gather(flaky, ids, poll_interval=0.01, timeout=5, stop=threading.Event())
     assert out == [b"a!", b"b!"]
+
+
+def test_a_failed_submit_cancels_what_was_already_submitted(coord: Coordinator) -> None:
+    def payloads() -> Iterator[bytes]:
+        yield b"a"
+        yield b"b"
+        raise ConnectionResetError("link dropped")
+
+    with pytest.raises(ConnectionResetError):
+        submit_all(coord, "k", payloads(), {})
+    assert coord.stats()["pending"] == 0
+    assert coord.stats()["failed"] == 2
+
+
+def test_cancel_all_skips_tasks_it_cannot_cancel(coord: Coordinator) -> None:
+    [task] = submit_all(coord, "k", [b"x"], {})
+    cancel_all(coord, ["no-such-task", task])
+    assert coord.status(task) == TaskStatus(TaskState.FAILED, 0, "cancelled")

@@ -16,10 +16,17 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Protocol
 
 from lowcomm.connector.coordinator import Assignment, Registration
-from lowcomm.connector.errors import ConnectorError, StaleLease, UnknownLease, UnknownNode
+from lowcomm.connector.errors import (
+    ConnectorError,
+    PayloadTooLarge,
+    StaleLease,
+    UnknownLease,
+    UnknownNode,
+)
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +99,9 @@ class NodeAgent:
         self._lock = threading.Lock()
         self._registration: Registration | None = None
         self._held: set[str] = set()
+        # Held leases whose result is being sent. A heartbeat that crosses the send
+        # can find the lease already released; that's not a loss.
+        self._reporting: set[str] = set()
 
     def run(self) -> None:
         """Work until ``stop`` is set. A task in progress is finished first.
@@ -140,12 +150,15 @@ class NodeAgent:
             except Exception as e:  # a workload bug must not kill the node
                 log.exception("task %s failed", assignment.task_id)
                 reason = f"{type(e).__name__}: {e}"
-                self._report(lambda: self._api.fail(lease_id, reason))
+                self._report(lease_id, lambda: self._api.fail(lease_id, reason))
             else:
-                self._report(lambda: self._api.complete(lease_id, result))
+                with self._lock:
+                    self._reporting.add(lease_id)
+                self._report(lease_id, lambda: self._api.complete(lease_id, result))
         finally:
             with self._lock:
                 self._held.discard(lease_id)
+                self._reporting.discard(lease_id)
         return True
 
     def _new_backoff(self) -> Backoff:
@@ -161,7 +174,7 @@ class NodeAgent:
         with self._lock:
             self._registration = registration
 
-    def _report(self, send: Callable[[], None]) -> None:
+    def _report(self, lease_id: str, send: Callable[[], None]) -> None:
         """Send a complete/fail, retrying network errors. Both calls are idempotent,
         so retrying after a lost acknowledgement is safe."""
         backoff = self._new_backoff()
@@ -172,9 +185,14 @@ class NodeAgent:
             except (StaleLease, UnknownLease):
                 log.warning("lease is no longer ours; result discarded")
                 return
+            except PayloadTooLarge as e:
+                # Fail the attempt with the reason, instead of letting the lease
+                # expire with a vague "lease expired".
+                log.error("result rejected as too large (%s); failing the task", e)
+                send = partial(self._api.fail, lease_id, f"result too large: {e}")
             except ConnectorError:
-                # Retrying can't fix a rejected report (e.g. result too large). The
-                # lease will expire and the coordinator retries or fails the task.
+                # Retrying can't fix a rejected report. The lease will expire and
+                # the coordinator retries or fails the task.
                 log.exception("coordinator rejected the report; giving up on this lease")
                 return
             except OSError as e:
@@ -208,6 +226,9 @@ class NodeAgent:
                 log.warning("heartbeat failed: %s", e)
                 continue
             log.debug("heartbeat renewed %d lease(s)", len(held) - len(lost))
+            with self._lock:
+                # A real loss while reporting shows up as a StaleLease in _report.
+                lost = lost - self._reporting
             if lost:
                 log.warning("leases lost: %s", sorted(lost))
 

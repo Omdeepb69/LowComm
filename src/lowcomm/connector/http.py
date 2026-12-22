@@ -32,6 +32,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
 from types import TracebackType
 from typing import Self
 
@@ -40,6 +41,7 @@ from lowcomm.connector import wire
 from lowcomm.connector.coordinator import (
     Assignment,
     Coordinator,
+    NodeInfo,
     Registration,
     TaskState,
     TaskStatus,
@@ -51,6 +53,7 @@ from lowcomm.connector.errors import (
     Forbidden,
     PayloadTooLarge,
     Unauthorized,
+    UnknownRoom,
 )
 from lowcomm.connector.rooms import NewRoom, Role, RoomInfo, RoomRegistry
 from lowcomm.connector.tls import PIN_PATTERN, PinnedHTTPSHandler
@@ -114,8 +117,16 @@ def _fail(c: Coordinator, m: wire.Meta, _: bytes) -> Response:
 
 
 def _submit(c: Coordinator, m: wire.Meta, payload: bytes) -> Response:
-    task_id = c.submit(wire.get_str(m, "kind"), payload, wire.get_float_map(m, "requirements"))
+    max_seconds = None if m.get("max_seconds") is None else wire.get_float(m, "max_seconds")
+    task_id = c.submit(
+        wire.get_str(m, "kind"), payload, wire.get_float_map(m, "requirements"), max_seconds
+    )
     return {"task_id": task_id}, b""
+
+
+def _cancel(c: Coordinator, m: wire.Meta, _: bytes) -> Response:
+    c.cancel(wire.get_str(m, "task_id"))
+    return {}, b""
 
 
 def _status(c: Coordinator, m: wire.Meta, _: bytes) -> Response:
@@ -139,6 +150,7 @@ ROOM_RPCS: dict[
     "complete": (NODE, _complete),
     "fail": (NODE, _fail),
     "submit": (OWNER, _submit),
+    "cancel": (OWNER, _cancel),
     "status": (OWNER, _status),
     "result": (OWNER, _result),
 }
@@ -191,6 +203,36 @@ def _list_rooms(a: Admin, m: wire.Meta, _: bytes) -> Response:
     return {"rooms": rooms}, b""
 
 
+def _pool(a: Admin, m: wire.Meta, _: bytes) -> Response:
+    """Every room with its task counts and live nodes: what the dashboard shows."""
+    rooms = []
+    for info in a.registry.rooms():
+        try:
+            coordinator = a.registry.coordinator(info.room_id)
+        except UnknownRoom:
+            continue  # closed since rooms() listed it
+        nodes = [
+            {
+                "node_id": n.node_id,
+                "capabilities": n.capabilities,
+                "kinds": n.kinds,
+                "idle_seconds": n.idle_seconds,
+                "leases": n.leases,
+            }
+            for n in coordinator.nodes()
+        ]
+        rooms.append(
+            {
+                "room_id": info.room_id,
+                "name": info.name,
+                "stats": info.stats,
+                "lease_ttl": coordinator.config.lease_ttl,
+                "nodes": nodes,
+            }
+        )
+    return {"rooms": rooms}, b""
+
+
 def _tls_pin(a: Admin, m: wire.Meta, _: bytes) -> Response:
     return {"pin": a.tls_pin}, b""
 
@@ -200,6 +242,7 @@ ADMIN_RPCS: dict[str, Callable[[Admin, wire.Meta, bytes], Response]] = {
     "close_room": _close_room,
     "list_rooms": _list_rooms,
     "tls_pin": _tls_pin,
+    "pool": _pool,
 }
 
 
@@ -231,11 +274,15 @@ class _Server(ThreadingHTTPServer):
         dispatch: Dispatch,
         max_body: int,
         tls: ssl.SSLContext | None,
+        page: bytes | None,
+        loopback_only: bool,
     ) -> None:
         super().__init__(address, _Handler)
         self.dispatch = dispatch
         self.max_body = max_body
         self.tls = tls
+        self.page = page
+        self.loopback_only = loopback_only
 
     def finish_request(self, request: socket.socket, client_address: object) -> None:  # type: ignore[override]
         if self.tls is None:
@@ -287,7 +334,31 @@ class _Handler(BaseHTTPRequestHandler):
             )
             self.close_connection = True
 
+    def do_GET(self) -> None:
+        if self.server.page is None or self.path not in ("/", "/index.html"):
+            self._send(404, b"not found", "text/plain")
+        elif not self._host_allowed():
+            self._send(403, b"forbidden Host header", "text/plain")
+        else:
+            self._send(200, self.server.page, "text/html; charset=utf-8", PAGE_HEADERS)
+
+    def _host_allowed(self) -> bool:
+        """On a loopback-only server, only accept requests addressed to loopback.
+
+        A web page you visit can point its own domain name at 127.0.0.1 (DNS
+        rebinding) and then talk to this server as if it were same-origin. Its
+        requests still carry its own domain in the Host header, so refuse them.
+        Any port is fine: through ``ssh -L 9000:127.0.0.1:8471`` the browser
+        sends ``localhost:9000``.
+        """
+        if not self.server.loopback_only:
+            return True
+        host = urllib.parse.urlsplit(f"//{self.headers.get('Host', '')}").hostname
+        return host is not None and is_loopback(host)
+
     def _handle(self) -> Response:
+        if not self._host_allowed():
+            raise Forbidden("forbidden Host header")
         auth = self.headers.get("Authorization", "")
         if not auth.startswith("Bearer "):
             raise Unauthorized("missing key")
@@ -308,10 +379,18 @@ class _Handler(BaseHTTPRequestHandler):
             raise _ClientGone from e
         return endpoint(*wire.decode(body))
 
-    def _send(self, status: int, body: bytes) -> None:
+    def _send(
+        self,
+        status: int,
+        body: bytes,
+        content_type: str = "application/octet-stream",
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
         self.send_response(status)
-        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         if status != 200:
             # The request body may be unread (e.g. rejected as too large).
             self.send_header("Connection", "close")
@@ -352,8 +431,12 @@ class RpcServer:
         port: int,
         max_body_bytes: int,
         tls: ssl.SSLContext | None = None,
+        page: bytes | None = None,
+        loopback_only: bool = False,
     ) -> None:
-        self._httpd = _Server((host, port), dispatch, max_body_bytes, tls)
+        """``page`` is served at ``GET /``. ``loopback_only`` refuses requests
+        whose Host header isn't a loopback address."""
+        self._httpd = _Server((host, port), dispatch, max_body_bytes, tls, page, loopback_only)
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
 
     @property
@@ -388,6 +471,17 @@ def room_server(
 
 
 ADMIN_MAX_BODY = 1 << 16  # admin calls carry a few small fields
+DASHBOARD = resources.files("lowcomm.connector").joinpath("dashboard.html").read_bytes()
+PAGE_HEADERS = {
+    # The page loads nothing from anywhere and talks only to this server.
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
 
 
 def admin_server(
@@ -398,6 +492,8 @@ def admin_server(
         host="127.0.0.1",
         port=port,
         max_body_bytes=ADMIN_MAX_BODY,
+        page=DASHBOARD,
+        loopback_only=True,
     )
 
 
@@ -570,9 +666,19 @@ class HttpCoordinatorClient(_HttpClient):
     def fail(self, lease_id: str, reason: str) -> None:
         self._call("fail", {"lease_id": lease_id, "reason": reason})
 
-    def submit(self, kind: str, payload: bytes, requirements: Mapping[str, float]) -> str:
-        meta, _ = self._call("submit", {"kind": kind, "requirements": dict(requirements)}, payload)
-        return wire.get_str(meta, "task_id")
+    def submit(
+        self,
+        kind: str,
+        payload: bytes,
+        requirements: Mapping[str, float],
+        max_seconds: float | None = None,
+    ) -> str:
+        meta = {"kind": kind, "requirements": dict(requirements), "max_seconds": max_seconds}
+        reply, _ = self._call("submit", meta, payload)
+        return wire.get_str(reply, "task_id")
+
+    def cancel(self, task_id: str) -> None:
+        self._call("cancel", {"task_id": task_id})
 
     def status(self, task_id: str) -> TaskStatus:
         meta, _ = self._call("status", {"task_id": task_id})
@@ -618,16 +724,41 @@ class HttpAdminClient(_HttpClient):
             raise BadRequest("malformed tls_pin response")
         return pin
 
+    def pool(self) -> list[tuple[RoomInfo, list[NodeInfo]]]:
+        """Every room with its live nodes."""
+        meta, _ = self._call("pool", {})
+        rooms = meta.get("rooms")
+        if not isinstance(rooms, list) or not all(isinstance(r, dict) for r in rooms):
+            raise BadRequest("malformed pool response")
+        out = []
+        for r in rooms:
+            nodes = r.get("nodes")
+            if not isinstance(nodes, list) or not all(isinstance(n, dict) for n in nodes):
+                raise BadRequest("malformed pool response")
+            out.append((_room_info(r), [_node_info(n) for n in nodes]))
+        return out
+
     def list_rooms(self) -> list[RoomInfo]:
         meta, _ = self._call("list_rooms", {})
         rooms = meta.get("rooms")
         if not isinstance(rooms, list) or not all(isinstance(r, dict) for r in rooms):
             raise BadRequest("malformed list_rooms response")
-        return [
-            RoomInfo(
-                wire.get_str(r, "room_id"),
-                wire.get_str(r, "name"),
-                {k: int(v) for k, v in wire.get_float_map(r, "stats").items()},
-            )
-            for r in rooms
-        ]
+        return [_room_info(r) for r in rooms]
+
+
+def _room_info(r: wire.Meta) -> RoomInfo:
+    return RoomInfo(
+        wire.get_str(r, "room_id"),
+        wire.get_str(r, "name"),
+        {k: int(v) for k, v in wire.get_float_map(r, "stats").items()},
+    )
+
+
+def _node_info(n: wire.Meta) -> NodeInfo:
+    return NodeInfo(
+        wire.get_str(n, "node_id"),
+        wire.get_float_map(n, "capabilities"),
+        wire.get_str_list(n, "kinds"),
+        wire.get_float(n, "idle_seconds"),
+        wire.get_int(n, "leases"),
+    )
