@@ -11,7 +11,7 @@ build/
 .coverage
 htmlcov/
 
-# Run outputs: logs, checkpoints, manifests. Never committed (PROJECT_CONTEXT §4.9).
+# Run outputs: logs, checkpoints, manifests. Never committed.
 runs/
 *.log
 *.jsonl
@@ -26,9 +26,6 @@ rooms.json
 .env
 .env.*
 
-# Private planning notes (contains a frank review of a previous project).
-PROJECT_CONTEXT.md
-
 # Local editor, OS and Claude Code settings
 .vscode/
 .idea/
@@ -36,6 +33,7 @@ PROJECT_CONTEXT.md
 Thumbs.db
 .claude/settings.local.json
 
-# Local agent instructions (kept on this machine, not published)
+# Local notes
+PROJECT_CONTEXT.md
 AGENTS.md
 CLAUDE.md
