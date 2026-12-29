@@ -11,7 +11,6 @@ Uses a temporary directory; your real ~/.lowcomm is not touched. Linux and macOS
 import argparse
 import logging
 import os
-import signal
 import socket
 import subprocess
 import sys
@@ -97,7 +96,7 @@ def main() -> int:
             for _ in range(args.kills):
                 time.sleep(0.6)
                 say(f"{done()} of {args.tasks} done. KILL -9 the coordinator")
-                process.send_signal(signal.SIGKILL)
+                process.kill()
                 process.wait()
                 process = launch()
                 try:

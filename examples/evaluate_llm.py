@@ -49,7 +49,7 @@ def infer(payload: bytes) -> bytes:
 def submit(api: SubmitterAPI, args: argparse.Namespace) -> None:
     questions = QUESTIONS
     if args.questions:  # JSONL with "prompt" and "answer" ("a|b" accepts either)
-        rows = map(json.loads, args.questions.read_text().splitlines())
+        rows = map(json.loads, args.questions.read_text(encoding="utf-8").splitlines())
         questions = [(r["prompt"], r["answer"].lower()) for r in rows]
     requests = make_requests(
         args.model, [q for q, _ in questions], args.chunk_size, args.max_new_tokens,

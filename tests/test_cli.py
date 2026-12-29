@@ -268,6 +268,12 @@ def test_prompts_from_jsonl(tmp_path: Path) -> None:
     assert cli._read_prompts(str(path)) == ["line one\nline two", "b"]
 
 
+def test_prompt_files_are_utf8_on_every_system(tmp_path: Path) -> None:
+    path = tmp_path / "p.txt"
+    path.write_bytes("गोवा कसें आसा?\nCafé\n".encode())
+    assert cli._read_prompts(str(path)) == ["गोवा कसें आसा?", "Café"]
+
+
 def test_coordinator_side_does_not_import_torch() -> None:
     # The coordinator may run on a 1 GB VPS; torch alone takes hundreds of MB.
     code = "import sys, lowcomm.cli; sys.exit('torch' in sys.modules)"

@@ -2,7 +2,6 @@
 
 import os
 import random
-import signal
 import socket
 import subprocess
 import sys
@@ -350,7 +349,7 @@ def test_killing_the_coordinator_process_loses_nothing(tmp_path: Path) -> None:
         ):
             for _ in range(3):
                 time.sleep(0.15)
-                process.send_signal(signal.SIGKILL)
+                process.kill()
                 process.wait()
                 process = launch()
             wait_until(

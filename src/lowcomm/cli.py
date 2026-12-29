@@ -390,7 +390,7 @@ def run_node(args: argparse.Namespace, stop: threading.Event) -> int:
 
 def _read_prompts(path: str) -> list[str]:
     """One prompt per line; ``.jsonl`` files hold objects with a "prompt" field."""
-    text = sys.stdin.read() if path == "-" else Path(path).read_text()
+    text = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
     lines = [line for line in text.splitlines() if line.strip()]
     if not path.endswith(".jsonl"):
         return lines
@@ -424,7 +424,7 @@ def run_infer(args: argparse.Namespace, stop: threading.Event) -> int:
         raise SystemExit("no prompts given")
     api = _room_client(args)
     # Fail before spending GPU time, not after: a bad path would lose the results.
-    out = sys.stdout if args.output == "-" else open(args.output, "w")  # noqa: SIM115
+    out = sys.stdout if args.output == "-" else open(args.output, "w", encoding="utf-8")  # noqa: SIM115
     try:
         return _infer(args, api, prompts, out, stop)
     finally:
