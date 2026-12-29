@@ -73,7 +73,8 @@ def _hash(key: str) -> str:
 class RoomRegistry:
     """All rooms of one coordinator. Thread-safe; persists to ``path``."""
 
-    def __init__(self, path: Path, make_coordinator: Callable[[], Coordinator]) -> None:
+    def __init__(self, path: Path, make_coordinator: Callable[[str], Coordinator]) -> None:
+        """``make_coordinator`` gets the room id, so each room can have its own journal."""
         self._path = path
         self._make_coordinator = make_coordinator
         self._lock = threading.Lock()
@@ -92,13 +93,14 @@ class RoomRegistry:
         return room
 
     def close(self, room_id: str) -> None:
-        """Delete a room. Its keys stop working immediately."""
+        """Delete a room and its tasks. Its keys stop working immediately."""
         with self._lock:
             room = self._rooms.pop(room_id, None)
             if room is None:
                 raise UnknownRoom(f"no room {room_id}")
             del self._keys[room.owner_hash], self._keys[room.join_hash]
             self._save()
+        room.coordinator.delete()
 
     def rooms(self) -> list[RoomInfo]:
         with self._lock:
@@ -122,7 +124,7 @@ class RoomRegistry:
             return room.coordinator
 
     def _add(self, room_id: str, name: str, owner_hash: str, join_hash: str) -> None:
-        self._rooms[room_id] = _Room(name, owner_hash, join_hash, self._make_coordinator())
+        self._rooms[room_id] = _Room(name, owner_hash, join_hash, self._make_coordinator(room_id))
         self._keys[owner_hash] = (room_id, Role.OWNER)
         self._keys[join_hash] = (room_id, Role.JOIN)
 

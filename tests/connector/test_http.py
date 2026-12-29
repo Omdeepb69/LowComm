@@ -5,6 +5,7 @@ import urllib.request
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -89,7 +90,7 @@ def test_owner_key_can_also_run_a_node(served: ServedRoom) -> None:
 
 
 def test_rooms_are_isolated(tmp_path: Path) -> None:
-    registry = RoomRegistry(tmp_path / "rooms.json", lambda: Coordinator(CoordinatorConfig()))
+    registry = RoomRegistry(tmp_path / "rooms.json", lambda _: Coordinator(CoordinatorConfig()))
     a, b = registry.create("a"), registry.create("b")
     with room_server(registry, host="127.0.0.1", port=0, max_body_bytes=MAX_BODY) as server:
         client(server.url, a.owner_key).submit("echo", b"for room a", {})
@@ -175,7 +176,7 @@ def test_malformed_fields_are_bad_requests(served: ServedRoom) -> None:
 
 @pytest.fixture
 def admin(tmp_path: Path) -> Iterator[tuple[str, RoomRegistry]]:
-    registry = RoomRegistry(tmp_path / "rooms.json", lambda: Coordinator(CoordinatorConfig()))
+    registry = RoomRegistry(tmp_path / "rooms.json", lambda _: Coordinator(CoordinatorConfig()))
     with admin_server(registry, admin_key=ADMIN_KEY, port=0) as server:
         yield server.url, registry
 
@@ -205,7 +206,7 @@ def test_admin_rejects_room_keys_and_wrong_admin_keys(admin: tuple[str, RoomRegi
 
 
 def test_admin_server_refuses_to_run_without_a_key(tmp_path: Path) -> None:
-    registry = RoomRegistry(tmp_path / "r.json", lambda: Coordinator(CoordinatorConfig()))
+    registry = RoomRegistry(tmp_path / "r.json", lambda _: Coordinator(CoordinatorConfig()))
     with pytest.raises(ValueError, match="admin key"):
         admin_server(registry, admin_key="", port=0)
 
@@ -365,6 +366,37 @@ def test_dashboard_page_is_served_with_a_strict_policy(admin: tuple[str, RoomReg
     assert "default-src 'none'" in headers["Content-Security-Policy"]
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
     assert _get(f"{url}/other")[0] == 404
+
+
+def test_overview_describes_the_pool_without_any_credentials(
+    admin: tuple[str, RoomRegistry],
+) -> None:
+    url, registry = admin
+    room = HttpAdminClient(url, key=ADMIN_KEY, timeout=5).create_room("lab")
+    coordinator = registry.coordinator(room.room_id)
+    node = coordinator.register({"gpu_count": 1}, ["echo"]).node_id
+    task = coordinator.submit("echo", b"secret prompt", {"gpu_count": 1})
+    lease = coordinator.acquire(node)
+    assert lease is not None
+
+    def overview(key: str) -> bytes:
+        headers = {"Authorization": f"Bearer {key}"}
+        request = urllib.request.Request(f"{url}/rpc/overview", wire.encode({}), headers)
+        with urllib.request.urlopen(request, timeout=5) as response:
+            body: bytes = response.read()
+            return body
+
+    with pytest.raises(urllib.error.HTTPError, match="401"):
+        overview("wrong")
+    body = overview(ADMIN_KEY)
+
+    rooms: Any = wire.decode(body)[0]["rooms"]
+    (shown,) = rooms
+    assert (shown["name"], shown["stats"]["leased"], shown["journal_bytes"]) == ("lab", 1, None)
+    assert [t["task_id"] for t in shown["tasks"]] == [task]
+    assert [(a["node_id"], a["outcome"]) for a in shown["attempts"]] == [(node, "running")]
+    for secret in (lease.lease_id, room.owner_key, room.join_key, "secret prompt"):
+        assert secret.encode() not in body
 
 
 def test_admin_server_refuses_requests_addressed_to_another_host(

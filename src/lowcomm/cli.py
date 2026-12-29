@@ -39,6 +39,7 @@ from lowcomm.connector.http import (
     room_server,
     validate_url,
 )
+from lowcomm.connector.journal import Journal, JournalCorrupt, JournalLocked
 from lowcomm.connector.rooms import RoomCode, RoomRegistry
 from lowcomm.connector.tls import (
     PinMismatch,
@@ -153,7 +154,25 @@ def run_coordinator(args: argparse.Namespace, stop: threading.Event) -> int:
         max_attempts=args.max_attempts,
         retain_finished=args.retain_finished,
     )
-    registry = RoomRegistry(Path(args.rooms_file), lambda: Coordinator(config))
+    rooms_file = Path(args.rooms_file)
+    journal_dir = Path(args.journal_dir) if args.journal_dir else rooms_file.parent / "journal"
+    journal_broken = threading.Event()
+
+    def on_journal_failure() -> None:
+        # Exit rather than run on without durability. A restart recovers.
+        journal_broken.set()
+        stop.set()
+
+    def make_coordinator(room_id: str) -> Coordinator:
+        if args.no_journal:
+            return Coordinator(config)
+        path = journal_dir / f"{room_id}.journal"
+        return Coordinator(config, journal=Journal(path, on_failure=on_journal_failure))
+
+    try:
+        registry = RoomRegistry(rooms_file, make_coordinator)
+    except (JournalCorrupt, JournalLocked) as e:
+        raise SystemExit(f"cannot recover the tasks: {e}") from None
     tls, pin = _tls(args)
     if tls is None and not is_loopback(args.host):
         log.warning("listening on %s without TLS; expose it only through a TLS tunnel", args.host)
@@ -166,8 +185,17 @@ def run_coordinator(args: argparse.Namespace, stop: threading.Event) -> int:
     ):
         log.info("rooms served on %s; admin on %s (loopback only)", rooms.url, admin.url)
         log.info("dashboard: %s/ (asks for the admin key)", admin.url)
-        log.info("%d room(s) loaded from %s", len(registry.rooms()), args.rooms_file)
+        loaded = registry.rooms()
+        log.info("%d room(s) loaded from %s", len(loaded), args.rooms_file)
+        if args.no_journal:
+            log.warning("--no-journal: a restart will lose every task")
+        else:
+            unfinished = sum(r.stats["pending"] + r.stats["leased"] for r in loaded)
+            log.info("%d unfinished task(s) recovered from %s", unfinished, journal_dir)
         stop.wait()
+    if journal_broken.is_set():
+        log.critical("coordinator stopped: it could no longer save tasks to %s", journal_dir)
+        return 1
     log.info("coordinator stopped")
     return 0
 
@@ -396,6 +424,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--admin-port", type=int, default=DEFAULT_ADMIN_PORT, help="admin port (loopback only)"
     )
     p.add_argument("--rooms-file", default=str(DEFAULT_ROOMS_FILE))
+    p.add_argument(
+        "--journal-dir",
+        help="where tasks and results are saved, so they survive a restart "
+        "(default: a 'journal' directory next to the rooms file)",
+    )
+    p.add_argument(
+        "--no-journal",
+        action="store_true",
+        help="keep tasks in memory only; a restart loses them",
+    )
     p.add_argument("--lease-ttl", type=float, default=CoordinatorConfig.lease_ttl)
     p.add_argument("--max-attempts", type=int, default=CoordinatorConfig.max_attempts)
     p.add_argument(

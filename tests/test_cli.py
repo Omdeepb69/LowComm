@@ -108,7 +108,7 @@ def test_room_admin_commands(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(cli.ADMIN_KEY_ENV, ADMIN_KEY)
-    registry = RoomRegistry(tmp_path / "rooms.json", lambda: Coordinator(CoordinatorConfig()))
+    registry = RoomRegistry(tmp_path / "rooms.json", lambda _: Coordinator(CoordinatorConfig()))
     with admin_server(registry, admin_key=ADMIN_KEY, port=0) as server:
         port = server.url.rsplit(":", 1)[1]
         admin = ("--admin-port", port)
@@ -133,7 +133,7 @@ def test_room_codes_carry_the_self_signed_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(cli.ADMIN_KEY_ENV, ADMIN_KEY)
-    registry = RoomRegistry(tmp_path / "rooms.json", lambda: Coordinator(CoordinatorConfig()))
+    registry = RoomRegistry(tmp_path / "rooms.json", lambda _: Coordinator(CoordinatorConfig()))
     pin = "cd" * 32
     with admin_server(registry, admin_key=ADMIN_KEY, port=0, tls_pin=pin) as server:
         port = server.url.rsplit(":", 1)[1]

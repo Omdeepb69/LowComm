@@ -33,7 +33,7 @@ def upper(payload: bytes) -> bytes:
     return payload.upper()
 
 
-def make_coordinator(max_attempts: int = 3) -> Coordinator:
+def make_coordinator(_: str = "", max_attempts: int = 3) -> Coordinator:
     return Coordinator(CoordinatorConfig(lease_ttl=TTL, max_attempts=max_attempts))
 
 

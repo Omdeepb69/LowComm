@@ -1,9 +1,11 @@
 import pytest
 
 from lowcomm.connector.coordinator import (
+    SHOWN_ERROR_CHARS,
     Assignment,
     Coordinator,
     CoordinatorConfig,
+    Outcome,
     TaskState,
 )
 from lowcomm.connector.errors import (
@@ -325,3 +327,87 @@ def test_nodes_lists_capabilities_running_tasks_and_idle_time(
     assert (nodes[idle].leases, nodes[idle].idle_seconds) == (0, 4)
     assert nodes[idle].kinds == ["echo", "infer"]
     assert nodes[idle].capabilities == GPU
+
+
+# ---- activity ----------------------------------------------------------------
+
+
+def test_activity_shows_how_long_a_task_waited_and_ran(
+    coord: Coordinator, clock: FakeClock
+) -> None:
+    node = register(coord)
+    task = coord.submit("echo", b"12345", {"gpu_count": 1}, max_seconds=60)
+    clock.now = 4
+    lease = acquire(coord, node)
+    clock.now = 7
+
+    (running,) = coord.activity(10).attempts
+    assert (running.task_id, running.node_id, running.number) == (task, node, 1)
+    assert (running.outcome, running.started_ago, running.ended_ago) == (Outcome.RUNNING, 3, None)
+    assert running.expires_in == TTL - 3
+
+    coord.complete(lease.lease_id, b"123")
+    clock.now = 9
+    seen = coord.activity(10)
+    (info,), (attempt,) = seen.tasks, seen.attempts
+    assert (info.state, info.submitted_ago, info.finished_ago) == (TaskState.DONE, 9, 2)
+    assert (info.payload_bytes, info.result_bytes) == (5, 3)
+    assert (info.requirements, info.max_seconds) == ({"gpu_count": 1}, 60)
+    assert (attempt.outcome, attempt.started_ago, attempt.ended_ago) == (Outcome.DONE, 5, 2)
+
+
+def test_activity_says_how_each_attempt_ended(coord: Coordinator, clock: FakeClock) -> None:
+    node = register(coord)
+    tasks = {}
+
+    tasks[Outcome.FAILED] = coord.submit("echo", b"", {})
+    coord.fail(acquire(coord, node).lease_id, "out of memory")
+    coord.cancel(tasks[Outcome.FAILED])
+
+    tasks[Outcome.CANCELLED] = coord.submit("echo", b"", {})
+    acquire(coord, node)
+    coord.cancel(tasks[Outcome.CANCELLED])
+
+    tasks[Outcome.OVERTIME] = coord.submit("echo", b"", {}, max_seconds=5)
+    slow = acquire(coord, node)
+    clock.now = 6
+    coord.heartbeat(node, [slow.lease_id])
+    coord.cancel(tasks[Outcome.OVERTIME])
+
+    tasks[Outcome.LOST] = coord.submit("echo", b"", {})
+    acquire(coord, node)
+    clock.now = 6 + TTL + 1
+
+    attempts = coord.activity(10).attempts
+    assert {a.outcome: a.task_id for a in attempts} == tasks
+    assert next(a.reason for a in attempts if a.outcome is Outcome.FAILED) == "out of memory"
+
+
+def test_activity_limits_every_list_but_always_shows_what_is_running(
+    coord: Coordinator,
+) -> None:
+    node = register(coord)
+    for _ in range(5):
+        coord.submit("echo", b"", {})
+        coord.complete(acquire(coord, node).lease_id, b"")
+    for _ in range(3):
+        coord.submit("echo", b"", {})
+        acquire(coord, node)
+    waiting = [coord.submit("echo", b"", {}) for _ in range(5)]
+
+    seen = coord.activity(2)
+    states = [t.state for t in seen.tasks]
+    assert states == [TaskState.LEASED] * 3 + [TaskState.PENDING] * 2 + [TaskState.DONE] * 2
+    assert [t.task_id for t in seen.tasks[3:5]] == waiting[:2]
+    assert [a.outcome for a in seen.attempts] == [Outcome.RUNNING] * 3 + [Outcome.DONE] * 2
+
+
+def test_activity_shortens_huge_errors(coord: Coordinator) -> None:
+    node = register(coord)
+    coord.submit("echo", b"", {})
+    coord.fail(acquire(coord, node).lease_id, "x" * 50_000)
+
+    seen = coord.activity(10)
+    error, reason = seen.tasks[0].error, seen.attempts[0].reason
+    assert error is not None and reason is not None
+    assert max(len(error), len(reason)) <= SHOWN_ERROR_CHARS + 1

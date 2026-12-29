@@ -126,7 +126,7 @@ def serve_room(
     tls: ssl.SSLContext | None = None,
 ) -> Iterator[ServedRoom]:
     """A room server with one fresh room in it."""
-    registry = RoomRegistry(rooms_file, lambda: Coordinator(config))
+    registry = RoomRegistry(rooms_file, lambda _: Coordinator(config))
     room = registry.create("test")
     with room_server(
         registry, host="127.0.0.1", port=port, max_body_bytes=MAX_BODY, tls=tls

@@ -12,7 +12,7 @@ from lowcomm.connector.rooms import FILE_VERSION, Role, RoomCode, RoomRegistry
 
 
 def registry(path: Path) -> RoomRegistry:
-    return RoomRegistry(path, lambda: Coordinator(CoordinatorConfig()))
+    return RoomRegistry(path, lambda _: Coordinator(CoordinatorConfig()))
 
 
 def test_keys_map_to_their_room_and_role(tmp_path: Path) -> None:

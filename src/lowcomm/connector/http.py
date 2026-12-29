@@ -28,8 +28,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import asdict, dataclass, field
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -55,6 +55,7 @@ from lowcomm.connector.errors import (
     Unauthorized,
     UnknownRoom,
 )
+from lowcomm.connector.journal import JournalFailed
 from lowcomm.connector.rooms import NewRoom, Role, RoomInfo, RoomRegistry
 from lowcomm.connector.tls import PIN_PATTERN, PinnedHTTPSHandler
 
@@ -63,6 +64,8 @@ log = logging.getLogger(__name__)
 USER_AGENT = f"lowcomm/{__version__}"
 IDLE_TIMEOUT = 60.0
 """Seconds a connection may sit idle (or mid-handshake) before it is closed."""
+OVERVIEW_LIMIT = 300
+"""How many waiting tasks, finished tasks and ended attempts the dashboard gets per room."""
 LINGER_SECONDS = 2.0
 """After rejecting a request, how long to keep reading what the client sends."""
 
@@ -178,6 +181,7 @@ class Admin:
     registry: RoomRegistry
     tls_pin: str | None
     """Fingerprint of the room server's self-signed certificate, if it has one."""
+    started_at: float = field(default_factory=time.monotonic)
 
 
 def _room_dict(room: NewRoom) -> dict[str, object]:
@@ -203,34 +207,43 @@ def _list_rooms(a: Admin, m: wire.Meta, _: bytes) -> Response:
     return {"rooms": rooms}, b""
 
 
-def _pool(a: Admin, m: wire.Meta, _: bytes) -> Response:
-    """Every room with its task counts and live nodes: what the dashboard shows."""
-    rooms = []
+def _open_rooms(a: Admin) -> Iterator[tuple[RoomInfo, Coordinator]]:
     for info in a.registry.rooms():
         try:
-            coordinator = a.registry.coordinator(info.room_id)
+            yield info, a.registry.coordinator(info.room_id)
         except UnknownRoom:
             continue  # closed since rooms() listed it
-        nodes = [
-            {
-                "node_id": n.node_id,
-                "capabilities": n.capabilities,
-                "kinds": n.kinds,
-                "idle_seconds": n.idle_seconds,
-                "leases": n.leases,
-            }
-            for n in coordinator.nodes()
-        ]
-        rooms.append(
-            {
-                "room_id": info.room_id,
-                "name": info.name,
-                "stats": info.stats,
-                "lease_ttl": coordinator.config.lease_ttl,
-                "nodes": nodes,
-            }
-        )
-    return {"rooms": rooms}, b""
+
+
+def _room_state(info: RoomInfo, coordinator: Coordinator) -> dict[str, object]:
+    return {
+        "room_id": info.room_id,
+        "name": info.name,
+        "stats": info.stats,
+        "lease_ttl": coordinator.config.lease_ttl,
+        "nodes": [asdict(node) for node in coordinator.nodes()],
+    }
+
+
+def _pool(a: Admin, m: wire.Meta, _: bytes) -> Response:
+    """Every room with its task counts and live nodes."""
+    return {"rooms": [_room_state(info, c) for info, c in _open_rooms(a)]}, b""
+
+
+def _overview(a: Admin, m: wire.Meta, _: bytes) -> Response:
+    """Everything the dashboard shows: ``pool`` plus recent tasks and attempts."""
+    rooms = [
+        _room_state(info, c)
+        | asdict(c.activity(OVERVIEW_LIMIT))
+        | {
+            "limit": OVERVIEW_LIMIT,
+            "max_attempts": c.config.max_attempts,
+            "journal_bytes": c.journal_bytes(),
+        }
+        for info, c in _open_rooms(a)
+    ]
+    uptime = time.monotonic() - a.started_at
+    return {"version": __version__, "uptime_seconds": uptime, "rooms": rooms}, b""
 
 
 def _tls_pin(a: Admin, m: wire.Meta, _: bytes) -> Response:
@@ -243,6 +256,7 @@ ADMIN_RPCS: dict[str, Callable[[Admin, wire.Meta, bytes], Response]] = {
     "list_rooms": _list_rooms,
     "tls_pin": _tls_pin,
     "pool": _pool,
+    "overview": _overview,
 }
 
 
@@ -318,6 +332,12 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             status, body = 200, wire.encode(*self._handle())
         except _ClientGone:
+            self.close_connection = True
+            return
+        except JournalFailed:
+            # Hang up without an answer. The change may or may not be on disk, so
+            # both "ok" and "error" could be lies; a dead connection makes the
+            # client retry, against the restarted coordinator.
             self.close_connection = True
             return
         except ConnectorError as e:
@@ -476,7 +496,8 @@ PAGE_HEADERS = {
     # The page loads nothing from anywhere and talks only to this server.
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        "img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+        "form-action 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -761,4 +782,5 @@ def _node_info(n: wire.Meta) -> NodeInfo:
         wire.get_str_list(n, "kinds"),
         wire.get_float(n, "idle_seconds"),
         wire.get_int(n, "leases"),
+        None if n.get("joined_seconds") is None else wire.get_float(n, "joined_seconds"),
     )
