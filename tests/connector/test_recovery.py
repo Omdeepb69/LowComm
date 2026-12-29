@@ -328,7 +328,11 @@ def test_killing_the_coordinator_process_loses_nothing(tmp_path: Path) -> None:
 
     def launch() -> "subprocess.Popen[bytes]":
         process = subprocess.Popen(argv, env=env, stdout=log, stderr=log)
-        wait_until(up, timeout=30)
+        try:
+            wait_until(up, timeout=30)
+        except AssertionError:
+            state = f"exit code {process.poll()}"
+            pytest.fail(f"no answer, {state}: {(tmp_path / 'log').read_text()[-2000:]}")
         return process
 
     def slow_upper(payload: bytes) -> bytes:

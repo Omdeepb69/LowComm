@@ -481,3 +481,12 @@ def test_silent_connections_are_closed_after_the_idle_timeout(tmp_path: Path) ->
 def test_dashboard_settings_are_checked(bad: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="dashboard"):
         DashboardConfig(**bad)
+
+
+def test_starting_a_server_needs_no_dns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def lookup(name: str = "") -> str:
+        raise AssertionError(f"looked up {name!r}")
+
+    monkeypatch.setattr(socket, "getfqdn", lookup)
+    with serve_room(tmp_path / "rooms.json", CoordinatorConfig()) as served:
+        served.joiner().register({}, ["echo"])

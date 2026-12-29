@@ -22,6 +22,7 @@ import http.client
 import ipaddress
 import logging
 import socket
+import socketserver
 import ssl
 import threading
 import time
@@ -338,6 +339,11 @@ class _Server(ThreadingHTTPServer):
         self.tls = tls
         self.page = page
         self.loopback_only = loopback_only
+
+    def server_bind(self) -> None:
+        # HTTPServer also looks up this machine's name in DNS, which nothing here
+        # uses and which can hold up the start by many seconds (often on macOS).
+        socketserver.TCPServer.server_bind(self)
 
     def finish_request(self, request: socket.socket, client_address: object) -> None:  # type: ignore[override]
         if self.tls is None:
