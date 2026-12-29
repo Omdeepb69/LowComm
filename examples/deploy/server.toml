@@ -1,0 +1,13 @@
+# A coordinator on a small server with a public address (Tutorial 5 in the README).
+# Save as /etc/lowcomm/config.toml, or point LOWCOMM_CONFIG at it.
+# `lowcomm config template` lists everything else you can set.
+
+public_url = "https://203.0.113.7:8443"   # your server's address; new room codes carry it
+
+[coordinator]
+host = "0.0.0.0"
+port = 8443
+tls_self_signed = true     # room codes pin this certificate, so no domain is needed
+lease_ttl = 60             # patient with slow home connections
+max_attempts = 5           # notebooks vanish often
+retain_finished = 86400    # a day to come back for results

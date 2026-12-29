@@ -1,0 +1,31 @@
+# Keeps a node running on a Linux machine with a GPU.
+#
+#   sudo python3 -m venv /opt/lowcomm
+#   sudo /opt/lowcomm/bin/pip install "lowcomm[inference] @ git+https://github.com/Omdeepb69/LowComm"
+#   sudo mkdir -p /etc/lowcomm && sudo cp node.toml /etc/lowcomm/config.toml
+#   sudo install -m 600 join.code /etc/lowcomm/join.code
+#   sudo cp lowcomm-node.service /etc/systemd/system/
+#   sudo systemctl enable --now lowcomm-node
+
+[Unit]
+Description=lowcomm node
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/opt/lowcomm/bin/lowcomm node
+Environment=LOWCOMM_CONFIG=/etc/lowcomm/config.toml
+LoadCredential=join.code:/etc/lowcomm/join.code
+Environment=LOWCOMM_CODE_FILE=%d/join.code
+# Models are downloaded here.
+CacheDirectory=lowcomm
+Environment=HF_HOME=/var/cache/lowcomm
+DynamicUser=yes
+ProtectHome=yes
+Restart=on-failure
+RestartSec=10
+# Exit code 2: the room was closed, or the code is wrong. Trying again won't help.
+RestartPreventExitStatus=2
+
+[Install]
+WantedBy=multi-user.target

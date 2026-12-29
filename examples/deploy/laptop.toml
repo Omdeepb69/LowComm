@@ -1,0 +1,14 @@
+# A coordinator on your laptop behind ngrok or Tailscale (Tutorials 3 and 4).
+# Save as ~/.lowcomm/config.toml.
+
+public_url = "https://your-name.ngrok-free.dev"   # what the tunnel prints
+
+[coordinator]
+retain_finished = 14400          # four hours to fetch results
+dashboard_windows = [900, 3600, 14400]
+
+[infer]
+code_file = "~/.lowcomm/owner.code"
+chunk_size = 16
+task_timeout = 900
+require = ["gpu_count=1"]

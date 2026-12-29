@@ -1,0 +1,10 @@
+# A machine that lends its GPU to a room.
+# Save as ~/.lowcomm/config.toml on that machine, or /etc/lowcomm/config.toml for the service.
+
+[node]
+device = "cuda:0"
+poll_interval = 3                # gentle on a free tunnel
+allow_model = [                  # refuse everything else
+  "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "Qwen/Qwen2.5-0.5B-Instruct",
+]
