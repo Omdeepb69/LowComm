@@ -19,4 +19,5 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      - run: uv run pytest
+      # The plugin shows each failure, with its file and line, on the run's page.
+      - run: uv run --with pytest-github-actions-annotate-failures pytest
