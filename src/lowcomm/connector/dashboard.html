@@ -4,258 +4,358 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>lowcomm pool</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cstyle%3E.i%7Bfill:%23141e22%7D.s%7Bstroke:%23141e22%7D@media(prefers-color-scheme:dark)%7B.i%7Bfill:%23e9efee%7D.s%7Bstroke:%23e9efee%7D.e%7Bfill:%23141e22%7D%7D%3C/style%3E%3CclipPath id='c'%3E%3Cpath d='M61 4C70 4 76 10 76.5 18L88 25L76.5 29C78 36 90 41 90 55C90 71 76 80 57 80C45 80 35 78 27 73L3 80L8 66C27 58 41 48 45 28C47 13 52 4 61 4Z'/%3E%3C/clipPath%3E%3Cpath class='i' d='M61 4C70 4 76 10 76.5 18L88 25L76.5 29C78 36 90 41 90 55C90 71 76 80 57 80C45 80 35 78 27 73L3 80L8 66C27 58 41 48 45 28C47 13 52 4 61 4Z'/%3E%3Cpath clip-path='url(%23c)' fill='none' stroke='%2322a09b' stroke-width='13' d='M38 36C54 44 70 43 90 32'/%3E%3Ccircle class='e' cx='63' cy='17' r='4.5' fill='%23fff'/%3E%3Cpath class='s' fill='none' stroke-width='6.5' d='M47 78V98M67 78V98'/%3E%3Cpath fill='%2322a09b' d='M59 82h16v10H59z'/%3E%3C/svg%3E">
 <style>
   :root {
-    color-scheme: light;
-    --paper: oklch(0.972 0.006 235);
-    --sheet: oklch(0.988 0.004 235);
-    --ink: oklch(0.33 0.085 258);
-    --ink-strong: oklch(0.26 0.1 260);
-    --ink-muted: oklch(0.5 0.045 255);
-    --ink-faint: color-mix(in oklch, var(--ink) 9%, transparent);
-    --rule: color-mix(in oklch, var(--ink) 26%, transparent);
-    --signal: oklch(0.56 0.19 32);
-    --on-ink: var(--sheet);
-    --ring: color-mix(in oklch, var(--ink) 55%, transparent);
-    --shadow: 0 1px 0 color-mix(in oklch, var(--ink) 10%, transparent),
-              0 12px 32px -18px color-mix(in oklch, var(--ink) 40%, transparent);
+    color-scheme: light dark;
+    --bg: light-dark(oklch(1 0 0), oklch(0.19 0.008 200));
+    --raised: light-dark(oklch(0.972 0.004 200), oklch(0.235 0.01 200));
+    --track: light-dark(oklch(0.955 0.005 200), oklch(0.225 0.01 200));
+    --line: light-dark(oklch(0.89 0.006 200), oklch(0.32 0.012 200));
+    --edge: light-dark(oklch(0.62 0.012 200), oklch(0.56 0.014 200));
+    --text: light-dark(oklch(0.23 0.015 220), oklch(0.94 0.006 200));
+    --muted: light-dark(oklch(0.46 0.015 220), oklch(0.74 0.012 200));
 
-    --mono: "JetBrains Mono", "IBM Plex Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    --sans: "Inter", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --done: light-dark(oklch(0.52 0.08 195), oklch(0.62 0.08 195));
+    --running: light-dark(oklch(0.47 0.17 262), oklch(0.74 0.13 255));
+    --failed: light-dark(oklch(0.52 0.2 25), oklch(0.72 0.17 25));
+    --lost: light-dark(oklch(0.52 0.12 62), oklch(0.8 0.13 78));
+    --hatch: repeating-linear-gradient(135deg, var(--lost) 0 2px, transparent 2px 6px);
 
-    --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 0.75rem; --space-4: 1rem;
-    --space-6: 1.5rem; --space-8: 2rem; --space-12: 3rem;
-    --radius: 0.25rem;
+    --sheen: light-dark(#22908c, #2f9f9b);
+    --ring: var(--running);
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+
+    --s1: 0.25rem; --s2: 0.5rem; --s3: 0.75rem; --s4: 1rem; --s6: 1.5rem; --s8: 2rem; --s12: 3rem;
+    --radius: 0.375rem;
+    --gutter: clamp(1rem, 3vw, 2.5rem);
+    --name-col: 16.5rem;
+    --lease-col: 9.5rem;
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-    --dur-press: 120ms; --dur-hover: 150ms;
-    --flow-period: 1.2s;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      color-scheme: dark;
-      --paper: oklch(0.255 0.075 258);
-      --sheet: oklch(0.285 0.08 257);
-      --ink: oklch(0.9 0.035 235);
-      --ink-strong: oklch(0.97 0.02 230);
-      --ink-muted: oklch(0.74 0.045 240);
-      --ink-faint: color-mix(in oklch, var(--ink) 8%, transparent);
-      --rule: color-mix(in oklch, var(--ink) 28%, transparent);
-      --signal: oklch(0.78 0.14 55);
-      --on-ink: oklch(0.255 0.075 258);
-      --shadow: 0 16px 40px -22px oklch(0.1 0.05 260 / 0.8);
-    }
   }
 
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; min-inline-size: 0; }
   [hidden] { display: none !important; }
-  html { -webkit-text-size-adjust: 100%; }
-  body {
-    margin: 0; min-block-size: 100dvh; color: var(--ink);
-    font: 400 0.9375rem/1.5 var(--sans); font-kerning: normal;
-    background-color: var(--paper);
-    background-image:
-      linear-gradient(var(--ink-faint) 1px, transparent 1px),
-      linear-gradient(90deg, var(--ink-faint) 1px, transparent 1px);
-    background-size: 24px 24px;
-  }
-  main {
-    max-inline-size: 76rem; margin-inline: auto;
-    padding: var(--space-8) var(--space-4) max(var(--space-12), env(safe-area-inset-bottom));
-  }
-  .num { font-variant-numeric: tabular-nums; }
-  .muted { color: var(--ink-muted); }
-  code { font: 0.8125rem/1.4 var(--mono); }
+  html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
+  body { margin: 0; min-block-size: 100dvh; background: var(--bg); color: var(--text); font: 400 0.9375rem/1.45 var(--sans); }
+  h1, h2, p, dl, dd, ul { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  .num, td, dd, time { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .id, code { font-family: var(--mono); font-size: 0.8125rem; }
+  .sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-  .masthead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
-  .wordmark { display: flex; align-items: baseline; gap: var(--space-3); margin: 0; }
-  .wordmark b { font: 700 1.375rem/1.1 var(--mono); letter-spacing: -0.03em; color: var(--ink-strong); }
-  .wordmark span { font-size: 0.875rem; font-weight: 400; color: var(--ink-muted); }
-  .live { display: flex; align-items: center; gap: var(--space-3); font-size: 0.8125rem; }
-  .live-dot { inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: var(--ink); }
-  body[data-state="stale"] .live-dot { background: var(--signal); }
-  body[data-state="stale"] #updated { color: var(--signal); }
-
-  button {
-    font: 600 0.875rem/1 var(--sans); cursor: pointer; border-radius: var(--radius);
-    padding: var(--space-3) var(--space-4); min-block-size: 2.75rem;
-    transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-hover) ease, color var(--dur-hover) ease;
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border-radius: var(--radius); }
+  .button {
+    white-space: nowrap;
+    min-block-size: 2.25rem; padding: 0 var(--s3); border: 1px solid var(--edge); background: var(--bg);
+    font-weight: 600; font-size: 0.875rem; transition: background-color 150ms ease;
   }
-  button:active { transform: scale(0.97); }
-  .primary { border: 0; background: var(--ink-strong); color: var(--on-ink); }
-  .quiet { border: 1px solid var(--rule); background: transparent; color: var(--ink-muted); min-block-size: 2.25rem; padding: var(--space-2) var(--space-3); }
+  .button.primary { min-block-size: 2.75rem; background: var(--text); color: var(--bg); border-color: var(--text); }
+  .link { border: 0; background: none; padding: 0; text-align: start; font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
   @media (hover: hover) and (pointer: fine) {
-    .primary:hover { background: color-mix(in oklch, var(--ink-strong) 86%, var(--paper)); }
-    .quiet:hover { color: var(--ink); border-color: var(--ink-muted); }
+    .button:not(.primary):hover { background: var(--raised); }
+    .button.primary:hover { background: color-mix(in oklch, var(--text) 86%, var(--bg)); }
+    .link:hover { text-decoration-thickness: 2px; }
   }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
-  .sheet {
-    position: relative; background: var(--sheet); box-shadow: var(--shadow);
-    border: 1px solid var(--rule); outline: 1px solid var(--rule); outline-offset: 4px;
-    margin-block: var(--space-8);
+  /* ---- top line ---- */
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s6); padding: var(--s3) var(--gutter); border-block-end: 1px solid var(--line); font-size: 0.875rem; }
+  .logo { display: block; overflow: visible; }
+  .top .logo { block-size: 1.875rem; }
+  .top h1 { line-height: 0; }
+  .facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s6); flex: 1; }
+  .facts div { display: flex; gap: var(--s2); }
+  .facts dt { color: var(--muted); }
+  .link-state { display: flex; align-items: center; gap: var(--s4); }
+  body[data-state="stale"] #updated { color: var(--failed); font-weight: 600; }
+
+  .banner { padding: var(--s3) var(--gutter); background: var(--failed); color: var(--bg); font-weight: 600; }
+
+  /* ---- the answer ---- */
+  .answer { display: grid; gap: var(--s4) var(--s12); padding: var(--s8) var(--gutter) var(--s6); }
+  @media (min-width: 64rem) { .answer:has(.issues > li) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; } }
+  .answer h2 { font-size: clamp(1.625rem, 1.2rem + 1.8vw, 2.5rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.025em; text-wrap: balance; }
+  .answer p { margin-block-start: var(--s2); color: var(--muted); }
+  #command code { display: inline-block; padding: var(--s2) var(--s3); background: var(--raised); border-radius: var(--radius); color: var(--text); font-size: 0.875rem; overflow-wrap: anywhere; user-select: all; }
+  .issues { display: grid; gap: var(--s2); max-inline-size: 78ch; font-size: 0.875rem; text-wrap: pretty; }
+  .issues:empty { display: none; }
+  .issues li { display: grid; grid-template-columns: 0.75rem 1fr; gap: var(--s3); align-items: baseline; }
+  .issues li::before { content: ""; inline-size: 0.75rem; block-size: 0.75rem; border-radius: 2px; background: var(--failed); }
+  .issues li[data-kind="lost"]::before { background: var(--hatch); box-shadow: inset 0 0 0 1px var(--lost); }
+  .issues li[data-kind="note"]::before { box-shadow: inset 0 0 0 2px var(--edge); background: none; }
+
+  /* ---- lanes: one per node, on a shared clock ---- */
+  .bar-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s6); padding: var(--s3) var(--gutter); }
+  .bar-head h2 { font-size: 1.125rem; font-weight: 650; letter-spacing: -0.01em; }
+  .key { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: 0.8125rem; color: var(--muted); }
+  .key span { display: flex; align-items: center; gap: var(--s2); }
+  .key i { inline-size: 1.125rem; block-size: 0.75rem; border-radius: 2px; }
+  .choice { display: flex; border: 1px solid var(--edge); border-radius: var(--radius); }
+  .choice label { position: relative; display: flex; align-items: center; min-block-size: 2.125rem; padding: 0 var(--s3); font-size: 0.875rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .choice label + label { border-inline-start: 1px solid var(--edge); }
+  .choice input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .choice label:first-of-type { border-start-start-radius: 0.3rem; border-end-start-radius: 0.3rem; }
+  .choice label:last-of-type { border-start-end-radius: 0.3rem; border-end-end-radius: 0.3rem; }
+  .choice label:has(:checked) { background: var(--text); color: var(--bg); }
+  .choice label:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; z-index: 1; }
+  .choice .num { margin-inline-start: var(--s2); font-weight: 400; }
+
+  .lanes { position: relative; margin-inline: var(--gutter); border-block: 1px solid var(--line); }
+  .lane { display: grid; grid-template-columns: var(--name-col) minmax(0, 1fr) var(--lease-col); column-gap: var(--s4); align-items: center; }
+  .axis { block-size: 2rem; font-size: 0.8125rem; color: var(--muted); }
+  .axis .track { position: relative; block-size: 100%; }
+  .axis time { position: absolute; inset-block-start: 0.4rem; transform: translateX(-50%); white-space: nowrap; }
+  .axis .now { inset-inline-end: 0; transform: none; color: var(--text); font-weight: 600; background: var(--bg); padding-inline-start: var(--s2); }
+  .grid { position: absolute; inset-block: 2rem 0; inset-inline: calc(var(--name-col) + var(--s4)) calc(var(--lease-col) + var(--s4)); pointer-events: none; border-inline-end: 2px solid var(--text); }
+  .grid i { position: absolute; inset-block: 0; border-inline-start: 1px solid var(--line); }
+
+  .finished { block-size: 3.5rem; align-items: end; padding-block-end: var(--s1); }
+  .finished .track { position: relative; display: flex; align-items: end; block-size: 100%; }
+  .finished .track div { flex: 1; display: flex; flex-direction: column; justify-content: end; block-size: 100%; padding-inline-end: 1px; }
+  .finished b { display: block; background: var(--done); }
+  .finished b + b { background: var(--failed); }
+  .finished p { font-size: 0.8125rem; line-height: 1.35; align-self: end; }
+
+  .room-row { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); padding: var(--s2) var(--s3); background: var(--raised); border-block: 1px solid var(--line); }
+  .room-row h3 { margin: 0; font-size: 0.9375rem; font-weight: 650; overflow-wrap: anywhere; }
+  .room-row p { font-size: 0.875rem; color: var(--muted); }
+  .room-row .problem { color: var(--failed); }
+  .node { position: relative; padding-block: var(--s2); }
+  .node + .node { border-block-start: 1px solid var(--line); }
+  .who { padding-inline-start: var(--s3); font-size: 0.8125rem; line-height: 1.4; }
+  .who .id { font-size: 0.875rem; font-weight: 600; }
+  .who p { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .node .track { position: relative; block-size: 1.75rem; }
+  .node .track .quiet { position: absolute; z-index: 1; inset-block: 0; inset-inline-end: 0; min-inline-size: 6px; background: var(--hatch), var(--bg); box-shadow: inset 0 0 0 1px var(--lost); pointer-events: none; }
+  .run {
+    position: absolute; inset-block: 0; min-inline-size: 3px; padding: 0 var(--s1); border: 0; border-radius: 2px; overflow: hidden;
+    background: var(--done); box-shadow: 0 0 0 1px var(--bg); color: var(--bg); text-align: start;
+    font: 600 0.75rem/1.75rem var(--mono); white-space: nowrap;
   }
-  .zones { display: flex; justify-content: space-around; padding-block: var(--space-1); border-block-end: 1px solid var(--rule);
-           font: 0.6875rem/1 var(--mono); color: var(--ink-muted); }
-  .sheet-body { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; }
-  @media (max-width: 52rem) { .sheet-body { grid-template-columns: 1fr; } }
+  .run[data-outcome="running"] { background: var(--running); border-start-end-radius: 0; border-end-end-radius: 0; }
+  .run[data-outcome="failed"], .run[data-outcome="overtime"] { background: var(--failed); }
+  .run[data-outcome="lost"] { background: var(--hatch), var(--bg); box-shadow: inset 0 0 0 1px var(--lost), 0 0 0 1px var(--bg); color: transparent; }
+  .run[data-outcome="cancelled"] { background: var(--bg); box-shadow: inset 0 0 0 1px var(--edge), 0 0 0 1px var(--bg); color: var(--muted); }
+  .run.narrow { padding: 0; font-size: 0; }
+  @media (hover: hover) and (pointer: fine) { .run:hover { z-index: 1; outline: 2px solid var(--text); outline-offset: 1px; } }
+  .lease { font-size: 0.8125rem; line-height: 1.4; }
+  .lease strong { font-weight: 600; }
+  .lease[data-state="busy"] strong { color: var(--running); }
+  .lease[data-state="quiet"] strong { color: var(--lost); }
+  .meter { block-size: 0.25rem; margin-block-start: var(--s1); background: var(--line); border-radius: 1px; overflow: hidden; }
+  .meter i { display: block; block-size: 100%; background: var(--running); }
+  .meter[data-low] i { background: var(--lost); }
+  .none { position: relative; background: var(--bg); padding: var(--s3); font-size: 0.875rem; color: var(--muted); }
 
-  .schematic { padding: var(--space-4); border-inline-end: 1px solid var(--rule); }
-  @media (max-width: 52rem) { .schematic { border-inline-end: 0; border-block-end: 1px solid var(--rule); } }
-  .schematic svg { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 760 / 560; overflow: visible; }
-  .placeholder { display: grid; place-items: center; aspect-ratio: 760 / 560; color: var(--ink-muted); text-align: center; padding: var(--space-6); }
-  body[data-state="stale"] .schematic svg { opacity: 0.55; filter: grayscale(0.6); }
-
-  svg text { font-family: var(--mono); fill: var(--ink); }
-  .wire { stroke: var(--ink); stroke-width: 1.25; fill: none; opacity: 0.7; }
-  .wire.busy { stroke-width: 2; opacity: 1; stroke-dasharray: 6 6; animation: flow var(--flow-period) linear infinite; }
-  .wire.silent { stroke: var(--signal); stroke-dasharray: 2 5; opacity: 1; }
-  @keyframes flow { to { stroke-dashoffset: -12; } }
-  .arc { stroke: var(--ink-muted); stroke-width: 1; fill: none; }
-  .arc-label { font-size: 13px; font-weight: 700; fill: var(--ink-strong); }
-  .arc-sub { font-size: 11px; fill: var(--ink-muted); }
-  .hub rect { fill: var(--ink-strong); }
-  .hub text { fill: var(--on-ink); font-size: 12px; font-weight: 700; }
-  .hub-caption { font-size: 11px; fill: var(--ink-muted); }
-  .chip { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.5; }
-  .pin { stroke: var(--ink); stroke-width: 1.5; }
-  .node.busy .chip { fill: var(--ink-strong); stroke: var(--ink-strong); }
-  .node.busy .chip-text { fill: var(--on-ink); }
-  .node.silent .chip { stroke: var(--signal); stroke-dasharray: 3 2; }
-  .node.silent .ref { fill: var(--signal); }
-  .chip-text { font-size: 10px; font-weight: 700; }
-  .ref { font-size: 11px; font-weight: 700; }
-  .node.lit .chip { stroke-width: 3; }
-  .node.lit .ref { text-decoration: underline; }
-
-  .title-block { display: grid; grid-template-columns: 1fr 1fr; align-content: start; margin: 0; }
-  .cell { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); min-inline-size: 0; }
-  .cell:nth-child(odd) { border-inline-end: 1px solid var(--rule); }
-  .cell.wide { grid-column: 1 / -1; border-inline-end: 0; }
-  .cell dt { font: 600 0.6875rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
-  .cell dd { margin: var(--space-1) 0 0; font: 700 1.375rem/1.15 var(--mono); letter-spacing: -0.02em; color: var(--ink-strong);
-             font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .cell dd small { font-size: 0.8125rem; font-weight: 400; color: var(--ink-muted); letter-spacing: 0; }
-  .cell dd.warn, .cell dd.warn small { color: var(--signal); }
-  .cell.wide dd { font-size: 0.875rem; font-weight: 400; letter-spacing: 0; color: var(--ink); }
-  .legend { display: grid; gap: var(--space-2); padding: var(--space-4); font-size: 0.8125rem; color: var(--ink-muted); }
-  .legend div { display: flex; align-items: center; gap: var(--space-3); }
-  .legend svg { flex: none; }
-
-  .room { margin-block: var(--space-8); }
-  .room-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-4); flex-wrap: wrap;
-               padding-block-end: var(--space-2); border-block-end: 2px solid var(--ink); }
-  .room-head h2 { margin: 0; font: 700 1rem/1.25 var(--mono); color: var(--ink-strong); letter-spacing: -0.01em; }
-  .room-head h2 code { font-weight: 400; color: var(--ink-muted); margin-inline-start: var(--space-2); }
-  .counts { display: flex; gap: var(--space-4); margin: 0; font-size: 0.8125rem; color: var(--ink-muted); flex-wrap: wrap; }
-  .counts div { display: flex; gap: var(--space-1); }
-  .counts dt { order: 2; }
-  .counts dd { margin: 0; font: 700 0.8125rem/1.5 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
-  .counts dd.warn { color: var(--signal); }
-  .table-wrap { overflow-x: auto; background: var(--sheet); border: 1px solid var(--rule); border-block-start: 0; }
+  /* ---- tasks ---- */
+  .tasks { padding-block: var(--s8) max(var(--s12), env(safe-area-inset-bottom)); }
+  .search { min-block-size: 2.25rem; inline-size: 14rem; padding: 0 var(--s3); border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg); font-size: 1rem; }
+  .search::placeholder { color: var(--muted); }
+  .tools { display: flex; flex-wrap: wrap; gap: var(--s3); }
+  .table { margin-inline: var(--gutter); }
   table { inline-size: 100%; border-collapse: collapse; font-size: 0.875rem; }
-  th, td { padding: var(--space-2) var(--space-4); text-align: start; white-space: nowrap; border-block-end: 1px solid var(--ink-faint); }
-  th { font: 600 0.6875rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
-  td { font-variant-numeric: tabular-nums; }
+  th { font-weight: 600; font-size: 0.8125rem; color: var(--muted); }
+  th, td { padding: var(--s2) var(--s4) var(--s2) 0; text-align: start; white-space: nowrap; border-block-end: 1px solid var(--line); }
   th.r, td.r { text-align: end; }
-  tbody tr:last-child td { border-block-end: 0; }
-  tbody tr.lit { background: var(--ink-faint); }
-  .ref-cell { font: 700 0.8125rem/1 var(--mono); color: var(--ink-strong); }
-  .state { font: 600 0.75rem/1 var(--mono); }
-  .state.busy { color: var(--ink-strong); }
-  .state.busy::before { content: "▶ "; }
-  .state.idle { color: var(--ink-muted); }
-  .state.silent { color: var(--signal); }
-  .empty { margin: 0; padding: var(--space-4); background: var(--sheet); border: 1px solid var(--rule); border-block-start: 0; color: var(--ink-muted); }
-  .wl { overflow: hidden; text-overflow: ellipsis; max-inline-size: 18rem; }
+  th:last-child, td:last-child { padding-inline-end: 0; }
+  .task-link { min-block-size: 1.5rem; font-family: var(--mono); font-size: 0.8125rem; }
+  .why { inline-size: 40%; max-inline-size: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .room-name { max-inline-size: 14rem; overflow: hidden; text-overflow: ellipsis; }
+  .state { display: inline-flex; align-items: center; gap: var(--s2); }
+  .state::before { content: ""; inline-size: 0.75rem; block-size: 0.75rem; border-radius: 2px; background: var(--done); }
+  .state[data-state="leased"]::before, .state[data-state="running"]::before { background: var(--running); }
+  .state[data-state="failed"]::before, .state[data-state="overtime"]::before { background: var(--failed); }
+  .state[data-state="lost"]::before { background: var(--hatch); box-shadow: inset 0 0 0 1px var(--lost); }
+  .state[data-state="pending"]::before, .state[data-state="cancelled"]::before { background: none; box-shadow: inset 0 0 0 2px var(--edge); }
+  .table > p { padding-block: var(--s4); color: var(--muted); }
 
-  .signin { max-inline-size: 30rem; margin: 12vh auto 0; }
-  .signin .sheet { margin: 0; }
-  .signin form { display: grid; gap: var(--space-3); padding: var(--space-6); }
-  .signin .wordmark { margin-block-end: var(--space-4); }
-  .signin label { font: 600 0.75rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
-  .signin input {
-    font: 1rem/1.4 var(--mono); padding: var(--space-3); border-radius: var(--radius);
-    border: 1px solid var(--ink-muted); background: var(--paper); color: var(--ink-strong); min-block-size: 2.75rem;
-  }
-  .signin input[aria-invalid="true"] { border-color: var(--signal); }
-  .hint { margin: 0; font-size: 0.8125rem; color: var(--ink-muted); text-wrap: pretty; }
-  .error { margin: 0; font-size: 0.875rem; color: var(--signal); }
+  /* ---- one task ---- */
+  dialog { inline-size: min(34rem, 100vw); max-inline-size: none; block-size: 100dvh; max-block-size: none; margin: 0 0 0 auto; padding: 0; border: 0; border-inline-start: 1px solid var(--edge); background: var(--bg); color: var(--text); overflow-y: auto; overscroll-behavior: contain; }
+  dialog::backdrop { background: oklch(0.15 0.01 200 / 0.4); }
+  dialog[open] { transition: transform 220ms var(--ease-out); }
+  @starting-style { dialog[open] { transform: translateX(2rem); } }
+  .detail { display: grid; gap: var(--s6); padding: var(--s6) var(--s6) max(var(--s6), env(safe-area-inset-bottom)); }
+  .detail header { display: flex; align-items: start; justify-content: space-between; gap: var(--s4); }
+  .detail h2 { font-size: 1.375rem; font-weight: 650; letter-spacing: -0.015em; }
+  .detail h3 { margin: 0 0 var(--s2); font-size: 0.9375rem; }
+  .detail header .id { overflow-wrap: anywhere; color: var(--muted); }
+  .pairs { display: grid; grid-template-columns: 8.5rem 1fr; gap: var(--s2) var(--s4); font-size: 0.875rem; }
+  .pairs dt { color: var(--muted); }
+  .pairs dd { overflow-wrap: anywhere; }
+  .error-text { margin: 0; padding: var(--s3); max-block-size: 16rem; overflow: auto; background: var(--raised); border-inline-start: 3px solid var(--failed); font: 0.8125rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tries li { display: grid; grid-template-columns: 1.5rem 7rem 1fr; gap: var(--s1) var(--s3); padding-block: var(--s2); border-block-start: 1px solid var(--line); font-size: 0.875rem; }
+  .tries p { grid-column: 2 / -1; color: var(--muted); overflow-wrap: anywhere; }
+
+  /* ---- sign in ---- */
+  .signin { max-inline-size: 26rem; margin: 14vh auto 0; padding-inline: var(--s4); }
+  .signin .logo { block-size: 3.5rem; max-inline-size: 100%; margin-block-end: var(--s8); }
+  .signin h1 { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; }
+  .signin form { display: grid; gap: var(--s2); margin-block-start: var(--s6); }
+  .signin label { font-weight: 600; }
+  .signin input { min-block-size: 2.75rem; padding: 0 var(--s3); border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg); font: 1rem var(--mono); }
+  .signin input[aria-invalid="true"] { border-color: var(--failed); }
+  .signin .button { margin-block-start: var(--s2); }
+  .signin form p { font-size: 0.875rem; color: var(--muted); }
+  .signin form .error { color: var(--failed); font-weight: 600; }
   .error:empty { display: none; }
-  .banner { padding: var(--space-3) var(--space-4); margin-block-start: var(--space-6);
-            border: 1px solid var(--signal); color: var(--signal); background: var(--sheet); font-size: 0.875rem; }
 
-  @media (prefers-reduced-motion: reduce) {
-    .wire.busy { animation: none; stroke-dasharray: none; }
-    button:active { transform: none; }
+  @media (max-width: 60rem) {
+    :root { --name-col: 12rem; --lease-col: 7.5rem; }
+    .col-opt { display: none; }
+  }
+  @media (max-width: 44rem) {
+    .grid { inset-inline: 0; }
+    .lane { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--s2); }
+    .lane .track { grid-column: 1 / -1; grid-row: 2; }
+    .axis { grid-template-columns: 1fr; }
+    .axis .track { grid-row: 1; }
+    .axis > :not(.track), .finished > :last-child { display: none; }
+    .finished { block-size: auto; }
+    .finished p { grid-column: 1 / -1; }
+    .finished .track { block-size: 2.25rem; }
+    .who, .none, .room-row { padding-inline-start: 0; }
+    .room-row { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); }
+    .lease { text-align: end; }
+    .grid { inset-block-start: 2rem; opacity: 0.6; }
+    .who, .lease, .finished p { position: relative; background: var(--bg); }
+    .choice { inline-size: 100%; }
+    .choice label { flex: 1; justify-content: center; padding-inline: var(--s1); min-block-size: 2.75rem; }
+    #filter label { flex-direction: column; min-block-size: 3.25rem; line-height: 1.3; font-size: 0.8125rem; }
+    #filter .num { margin: 0; }
+    td.r, th.r { padding-inline-end: 0; }
+    .facts { order: 1; flex-basis: 100%; }
+    .tools, .search { inline-size: 100%; }
+    .search { min-block-size: 2.75rem; }
+    .col-mid { display: none; }
+    .link-state { display: contents; }
+    #forget { margin-inline-start: auto; }
+    #updated { order: 2; }
+  }
+  @media (prefers-reduced-motion: reduce) { dialog[open], .button { transition: none; } }
+  @media (forced-colors: active) {
+    .run, .state::before, .meter i, .finished b, .issues li::before, .key i { forced-color-adjust: none; }
   }
 </style>
 </head>
 <body data-state="loading">
-<main>
-  <section class="signin" id="signin" hidden aria-labelledby="signin-title">
-    <div class="sheet">
-      <div class="zones" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span></div>
-      <form id="login" novalidate>
-        <h1 class="wordmark" id="signin-title"><b>lowcomm</b><span>pool schematic</span></h1>
-        <label for="key">Admin key</label>
-        <input id="key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off"
-               enterkeyhint="go" aria-describedby="key-hint key-error" required>
-        <p class="hint" id="key-hint">The <code>LOWCOMM_ADMIN_KEY</code> this coordinator was started with. Kept for this tab only.</p>
-        <p class="error" id="key-error" role="alert"></p>
-        <button class="primary" type="submit">Show pool</button>
-      </form>
+
+<main class="signin" id="signin" hidden>
+  <svg class="logo" aria-hidden="true" viewBox="0 -15 616 123"><g transform="translate(-2 -21.1) scale(1.25)"><mask id="sm"><path fill="#fff" d="M0 0h100v100H0z"/><circle cx="64.5" cy="18" r="2.9"/><path fill="none" stroke="#000" stroke-width="2.6" d="M71 50C70 64 52 71.5 25 72.5"/><path fill="none" stroke="#000" stroke-width="3.2" d="M41 48C46 54 46.5 61 43 68M32 53C37 58 37.5 64 34.5 70"/></mask><clipPath id="sc"><path d="M61 6C69.5 6 75.5 11.5 76 19L85.5 23.3C87.6 24.3 87 27.2 84.8 27.2H76.5C77.5 34 89 39.5 89 54C89 70 75.5 80 57 80C45 80 35 77 27 71.5L6 76.5C4 77 2.6 75 3.8 73.4L9 66C28 58 42 48 46 28C48 14 52.5 6 61 6Z"/></clipPath><g mask="url(#sm)"><path fill="currentColor" d="M61 6C69.5 6 75.5 11.5 76 19L85.5 23.3C87.6 24.3 87 27.2 84.8 27.2H76.5C77.5 34 89 39.5 89 54C89 70 75.5 80 57 80C45 80 35 77 27 71.5L6 76.5C4 77 2.6 75 3.8 73.4L9 66C28 58 42 48 46 28C48 14 52.5 6 61 6Z"/><path clip-path="url(#sc)" fill="none" stroke="var(--sheen)" stroke-width="8.5" d="M40 34C54 41 68 40 84 30"/></g><path fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" d="M50 78V95H58M66 78V95H74"/><rect x="61" y="82" width="10" height="8.5" rx="1.8" fill="var(--sheen)"/></g><path transform="translate(135)" fill="none" stroke="currentColor" stroke-width="13" d="M6.5 20V100M28.5 76a24 24 0 1 0 48 0a24 24 0 1 0 -48 0ZM96.5 52V83a17 17 0 0 0 34 0V52M130.5 83a17 17 0 0 0 34 0V52M225.76 59.33A24 24 0 1 0 225.76 92.67M242.76 76a24 24 0 1 0 48 0a24 24 0 1 0 -48 0ZM312.76 100V69a17 17 0 0 1 34 0V100M346.76 69a17 17 0 0 1 34 0V100M405.76 100V69a17 17 0 0 1 34 0V100M439.76 69a17 17 0 0 1 34 0V100"/></svg>
+  <h1>Open your pool</h1>
+  <form id="login" novalidate>
+    <label for="key">Admin key</label>
+    <input id="key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" enterkeyhint="go" aria-describedby="key-hint key-error" required>
+    <p class="error" id="key-error" role="alert"></p>
+    <p id="key-hint">The value of <code>LOWCOMM_ADMIN_KEY</code> the coordinator was started with. This tab forgets it when you close it.</p>
+    <button class="button primary" type="submit">Sign in</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header class="top">
+    <h1><svg class="logo" role="img" aria-label="lowcomm" viewBox="0 -15 616 123"><g transform="translate(-2 -21.1) scale(1.25)"><mask id="hm"><path fill="#fff" d="M0 0h100v100H0z"/><circle cx="64.5" cy="18" r="2.9"/><path fill="none" stroke="#000" stroke-width="2.6" d="M71 50C70 64 52 71.5 25 72.5"/><path fill="none" stroke="#000" stroke-width="3.2" d="M41 48C46 54 46.5 61 43 68M32 53C37 58 37.5 64 34.5 70"/></mask><clipPath id="hc"><path d="M61 6C69.5 6 75.5 11.5 76 19L85.5 23.3C87.6 24.3 87 27.2 84.8 27.2H76.5C77.5 34 89 39.5 89 54C89 70 75.5 80 57 80C45 80 35 77 27 71.5L6 76.5C4 77 2.6 75 3.8 73.4L9 66C28 58 42 48 46 28C48 14 52.5 6 61 6Z"/></clipPath><g mask="url(#hm)"><path fill="currentColor" d="M61 6C69.5 6 75.5 11.5 76 19L85.5 23.3C87.6 24.3 87 27.2 84.8 27.2H76.5C77.5 34 89 39.5 89 54C89 70 75.5 80 57 80C45 80 35 77 27 71.5L6 76.5C4 77 2.6 75 3.8 73.4L9 66C28 58 42 48 46 28C48 14 52.5 6 61 6Z"/><path clip-path="url(#hc)" fill="none" stroke="var(--sheen)" stroke-width="8.5" d="M40 34C54 41 68 40 84 30"/></g><path fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" d="M50 78V95H58M66 78V95H74"/><rect x="61" y="82" width="10" height="8.5" rx="1.8" fill="var(--sheen)"/></g><path transform="translate(135)" fill="none" stroke="currentColor" stroke-width="13" d="M6.5 20V100M28.5 76a24 24 0 1 0 48 0a24 24 0 1 0 -48 0ZM96.5 52V83a17 17 0 0 0 34 0V52M130.5 83a17 17 0 0 0 34 0V52M225.76 59.33A24 24 0 1 0 225.76 92.67M242.76 76a24 24 0 1 0 48 0a24 24 0 1 0 -48 0ZM312.76 100V69a17 17 0 0 1 34 0V100M346.76 69a17 17 0 0 1 34 0V100M405.76 100V69a17 17 0 0 1 34 0V100M439.76 69a17 17 0 0 1 34 0V100"/></svg></h1>
+    <dl class="facts" id="facts"></dl>
+    <div class="link-state">
+      <span id="updated" class="num muted">Connecting</span>
+      <button class="button" type="button" id="forget">Forget key</button>
     </div>
-  </section>
+  </header>
+  <div class="banner" id="banner" role="alert" hidden></div>
 
-  <div id="app" hidden>
-    <header class="masthead">
-      <h1 class="wordmark"><b>lowcomm</b><span>pool schematic</span></h1>
-      <div class="live">
-        <span class="live-dot" aria-hidden="true"></span>
-        <span id="updated" class="num muted">connecting</span>
-        <button class="quiet" type="button" id="forget">Forget key</button>
+  <main>
+    <section class="answer" aria-label="Summary">
+      <div>
+        <h2 id="headline">Connecting to the coordinator</h2>
+        <p id="capacity"></p>
+        <p id="command" hidden><code></code></p>
       </div>
-    </header>
-    <div class="banner" id="banner" role="alert" hidden></div>
+      <ul class="issues" id="issues"></ul>
+    </section>
 
-    <section class="sheet" aria-label="Pool overview">
-      <div class="zones" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span></div>
-      <div class="sheet-body">
-        <div class="schematic" id="schematic">
-          <div class="placeholder">Connecting to the coordinator</div>
+    <section aria-labelledby="nodes-title" id="timeline" hidden>
+      <div class="bar-head">
+        <h2 id="nodes-title">Nodes</h2>
+        <div class="key" aria-hidden="true">
+          <span><i style="background: var(--done)"></i>Done</span>
+          <span><i style="background: var(--running)"></i>Running</span>
+          <span><i style="background: var(--failed)"></i>Failed</span>
+          <span><i style="background: var(--hatch); box-shadow: inset 0 0 0 1px var(--lost)"></i>Went silent</span>
         </div>
-        <div>
-          <dl class="title-block" id="totals"></dl>
-          <div class="legend">
-            <div><svg width="40" height="12" aria-hidden="true"><line class="wire" x1="0" y1="6" x2="40" y2="6"/></svg>Idle node</div>
-            <div><svg width="40" height="12" aria-hidden="true"><line class="wire busy" x1="0" y1="6" x2="40" y2="6"/></svg>Running a task</div>
-            <div><svg width="40" height="12" aria-hidden="true"><line class="wire silent" x1="0" y1="6" x2="40" y2="6"/></svg>Missed heartbeats</div>
-          </div>
-        </div>
+        <fieldset class="choice" id="window" style="margin: 0; padding: 0">
+          <legend class="sr">Time shown</legend>
+          <label><input type="radio" name="window" value="300">5 min</label>
+          <label><input type="radio" name="window" value="900" checked>15 min</label>
+          <label><input type="radio" name="window" value="3600">1 hour</label>
+        </fieldset>
+      </div>
+      <div class="lanes">
+        <div class="grid" id="grid" aria-hidden="true"></div>
+        <div class="lane axis" aria-hidden="true"><span></span><div class="track" id="axis"></div><span></span></div>
+        <div class="lane finished"><p id="finished-text"></p><div class="track" id="finished" aria-hidden="true"></div><p class="muted" id="finished-peak"></p></div>
+        <div id="rooms"></div>
       </div>
     </section>
 
-    <div id="rooms"></div>
-  </div>
-</main>
+    <section class="tasks" aria-labelledby="tasks-title" id="tasks" hidden>
+      <div class="bar-head">
+        <h2 id="tasks-title">Tasks</h2>
+        <div class="tools">
+          <input class="search" id="search" type="search" placeholder="Search tasks" aria-label="Search tasks by id, node, room or error" autocomplete="off" spellcheck="false">
+          <fieldset class="choice" id="filter" style="margin: 0; padding: 0"><legend class="sr">Tasks shown</legend></fieldset>
+        </div>
+      </div>
+      <div class="table">
+        <table>
+          <thead><tr>
+            <th scope="col">Task</th><th scope="col">State</th><th scope="col" class="col-mid">Room</th>
+            <th scope="col" class="col-opt">Node</th><th scope="col" class="col-opt r">Attempt</th>
+            <th scope="col" class="col-mid r">Waited</th><th scope="col" class="r">Ran</th><th scope="col" class="col-mid why">Detail</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="table-note"></p>
+        <button class="button" type="button" id="more">Show more</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="detail" aria-labelledby="detail-title"><div class="detail">
+  <header>
+    <div><h2 id="detail-title"></h2><p class="id" id="detail-id"></p></div>
+    <button class="button" type="button" id="close">Close</button>
+  </header>
+  <section id="detail-error"><h3>Last error</h3><pre class="error-text" tabindex="0" aria-label="Last error"></pre></section>
+  <dl class="pairs" id="detail-pairs"></dl>
+  <section><h3>Attempts</h3><ul class="tries" id="detail-tries"></ul></section>
+</div></dialog>
 
 <script>
 "use strict";
 // Talks to the admin server's RPC endpoint in lowcomm's wire format:
 // "LCW" | u8 version | u32 LE meta length | SHA-256 of payload | JSON meta | payload.
-// Node-supplied values are only ever set as text (textContent, SVG text), never as HTML.
+// Node-supplied values are only ever set as text, never as HTML.
 
 const HEADER = 40;
 const REFRESH_MS = 2000;
-const FLOW_PERIOD_MS = 1200;
 const KEY_ITEM = "lowcomm-admin-key";
-const SVG_NS = "http://www.w3.org/2000/svg";
-const VIEW = { w: 760, h: 560 };
+const BUCKETS = 60;
+const ROWS_STEP = 25;
+const FILTERS = [["all", "All"], ["leased", "Running"], ["pending", "Waiting"], ["failed", "Failed"], ["done", "Done"]];
+const STATE_WORDS = { pending: "Waiting", leased: "Running", done: "Done", failed: "Failed", running: "Running", lost: "Went silent", overtime: "Over time", cancelled: "Cancelled" };
 const $ = (id) => document.getElementById(id);
+
 let timer = null;
-let lastPool = null;
-let lastUpdated = null;
-let litRef = null;
+let pool = null;
+let receivedAt = null;
+let windowSeconds = 900;
+let filter = "all";
+let openTask = null;
+let rowsShown = ROWS_STEP;
 
 function storedKey() { try { return sessionStorage.getItem(KEY_ITEM); } catch { return null; } }
 function storeKey(key) {
@@ -289,214 +389,408 @@ async function rpc(method, meta, key) {
   return out;
 }
 
+// ---- small DOM helpers ----
+
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
   node.append(...children);
   return node;
 }
-function svg(tag, attrs = {}, ...children) {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
-  node.append(...children);
-  return node;
+function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+
+// Updates a list in place, so a refresh never drops focus, hover or a text selection.
+function sync(parent, items, keyOf, create, update) {
+  parent.byKey ??= new Map();
+  const seen = new Set();
+  let place = parent.firstChild;
+  for (const item of items) {
+    const key = keyOf(item);
+    seen.add(key);
+    let node = parent.byKey.get(key);
+    if (!node) parent.byKey.set(key, node = create(item));
+    if (node === place) place = place.nextSibling;
+    else parent.insertBefore(node, place);
+    update(node, item);
+  }
+  for (const [key, node] of parent.byKey) {
+    if (!seen.has(key)) { node.remove(); parent.byKey.delete(key); }
+  }
+}
+function pairs(parent, entries) {
+  sync(parent, entries, (e) => e[0],
+    ([label]) => el("div", {}, el("dt", {}, label), el("dd")),
+    (node, [, value]) => setText(node.lastChild, value));
 }
 
-const GB = 1e9;
-const fmtGB = (bytes) => (bytes / GB).toFixed(bytes >= 100 * GB ? 0 : 1);
-const fmtNum = (n) => Number.isInteger(n) ? String(n) : n.toFixed(1);
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// ---- formatting ----
+
+const short = (id) => id.slice(0, 8);
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 const cap = (node, name) => node.capabilities[name] ?? 0;
-const nodeState = (node, room) =>
-  node.idle_seconds > room.lease_ttl / 2 ? "silent" : node.leases ? "busy" : "idle";
+const round = (n) => Number.isInteger(n) ? n.toLocaleString() : n.toFixed(1);
+function bytes(n) {
+  if (n < 1000) return `${n} B`;
+  const units = ["kB", "MB", "GB", "TB"];
+  let i = -1;
+  do { n /= 1000; i++; } while (n >= 999.5 && i < units.length - 1);
+  return `${n.toFixed(n < 99.95 ? 1 : 0)} ${units[i]}`;
+}
+function span(seconds) {
+  if (seconds < 0.05) return "0 s";
+  if (seconds < 0.95) return `${seconds.toFixed(1)} s`;
+  if (seconds < 59.5) return `${Math.round(seconds)} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min ${Math.round(seconds % 60) % 60} s`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} h ${minutes % 60} min` : `${Math.floor(hours / 24)} days`;
+}
+const clock = (ago, seconds = true) => new Date(receivedAt - ago * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...(seconds && { second: "2-digit" }) });
+function requirement([name, min]) {
+  switch (name) {
+    case "gpu_vram_bytes": return `${bytes(min)} of GPU memory`;
+    case "ram_bytes": return `${bytes(min)} of RAM`;
+    case "gpu_count": return plural(min, "GPU");
+    case "cpu_count": return plural(min, "CPU core");
+    case "gpu_compute_capability": return `compute capability ${min.toFixed(1)}`;
+    default: return `${name} of ${round(min)}`;
+  }
+}
+const needs = (task) => Object.entries(task.requirements).map(requirement).join(", ");
 function hardware(node) {
   const gpus = cap(node, "gpu_count");
-  if (!gpus) return `CPU only, ${fmtNum(cap(node, "cpu_count"))} cores`;
-  return `${fmtNum(gpus)} GPU, ${fmtGB(cap(node, "gpu_vram_bytes"))} GB`;
+  return gpus ? `${round(gpus)} GPU, ${bytes(cap(node, "gpu_vram_bytes"))}` : "No GPU";
 }
 
-// Nodes are numbered N1, N2, ... across rooms, like parts on a schematic.
-function withRefs(pool) {
-  let n = 0;
-  return pool.rooms.map((room) => ({
-    ...room,
-    nodes: room.nodes.map((node) => ({ ...node, ref: `N${++n}` })),
-  }));
+// ---- reading the pool ----
+
+const isQuiet = (node, room) => node.idle_seconds > room.lease_ttl / 2;
+const canRun = (node, task) => node.kinds.includes(task.kind)
+  && Object.entries(task.requirements).every(([name, min]) => (node.capabilities[name] ?? -Infinity) >= min);
+const startOf = (attempt) => attempt.started_ago ?? pool.uptime_seconds;
+const ranFor = (attempt) => startOf(attempt) - (attempt.ended_ago ?? 0);
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
 }
 
-function polar(cx, cy, r, angle) { return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)]; }
-function arcPath(cx, cy, r, a0, a1) {
-  const [x0, y0] = polar(cx, cy, r, a0);
-  const [x1, y1] = polar(cx, cy, r, a1);
-  return `M ${x0} ${y0} A ${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1}`;
-}
-const anchorFor = (angle) => Math.cos(angle) > 0.25 ? "start" : Math.cos(angle) < -0.25 ? "end" : "middle";
-
-function drawSchematic(rooms) {
-  const cx = VIEW.w / 2, cy = VIEW.h / 2;
-  const nodeR = 175, arcR = 222, labelR = 246;
-  const total = rooms.reduce((sum, r) => sum + Math.max(1, r.nodes.length), 0);
-  const slot = (2 * Math.PI) / Math.max(1, total);
-  // Re-drawn every refresh: start the dash flow where the last drawing left off.
-  const flowDelay = `${-(performance.now() % FLOW_PERIOD_MS)}ms`;
-  const nodeCount = rooms.reduce((sum, r) => sum + r.nodes.length, 0);
-  const root = svg("svg", {
-    viewBox: `0 0 ${VIEW.w} ${VIEW.h}`, role: "img",
-    "aria-label": `Star topology: the coordinator with ${plural(nodeCount, "node")} in ${plural(rooms.length, "room")}. Details in the parts lists below.`,
-  });
-  const wires = svg("g"), parts = svg("g");
-  root.append(wires, parts);
-
-  let angle = -Math.PI / 2 - (Math.max(1, rooms[0]?.nodes.length ?? 1) * slot) / 2;
-  for (const room of rooms) {
-    const span = Math.max(1, room.nodes.length) * slot;
-    const gap = Math.min(slot * 0.18, 0.12);
-    if (span < 2 * Math.PI - 0.01) {
-      parts.append(svg("path", { class: "arc", d: arcPath(cx, cy, arcR, angle + gap, angle + span - gap) }));
+function index(data) {
+  for (const room of data.rooms) {
+    const byTask = Map.groupBy(room.attempts, (a) => a.task_id);
+    for (const task of room.tasks) {
+      task.room = room;
+      task.tries = (byTask.get(task.task_id) ?? []).sort((a, b) => b.number - a.number);
+      const [last] = task.tries;
+      const first = task.tries.at(-1);
+      task.node_id = last?.node_id ?? null;
+      task.ran = last ? ranFor(last) : null;
+      const began = task.state === "pending" && !task.attempts ? 0 : first?.number === 1 ? first.started_ago : null;
+      task.waited = task.submitted_ago === null || began === null ? null : task.submitted_ago - began;
     }
-    const mid = angle + span / 2;
-    const [lx, ly] = polar(cx, cy, labelR, mid);
-    const lowered = Math.sin(mid) > 0.3 ? 12 : 0;
-    const label = svg("text", { x: lx, y: ly + lowered, "text-anchor": anchorFor(mid) });
-    label.append(svg("tspan", { class: "arc-label" }, room.name));
-    label.append(svg("tspan", { class: "arc-sub", x: lx, dy: 15 },
-      room.nodes.length ? plural(room.nodes.length, "node") : "no nodes"));
-    parts.append(label);
-
-    room.nodes.forEach((node, i) => {
-      const a = angle + (i + 0.5) * slot;
-      const [x, y] = polar(cx, cy, nodeR, a);
-      const [hx, hy] = polar(cx, cy, 40, a);
-      const state = nodeState(node, room);
-      const wire = svg("line", { class: `wire ${state}`, x1: hx, y1: hy, x2: x, y2: y });
-      if (state === "busy") wire.style.animationDelay = flowDelay;
-      wires.append(wire);
-      parts.append(drawNode(node, state, x, y, a));
-    });
-    angle += span;
   }
-
-  const hub = svg("g", { class: "hub" });
-  hub.append(svg("rect", { x: cx - 34, y: cy - 22, width: 68, height: 44, rx: 2 }));
-  hub.append(svg("text", { x: cx, y: cy + 4, "text-anchor": "middle" }, "COORD"));
-  parts.append(hub);
-  if (!rooms.length) {
-    parts.append(svg("text", { class: "hub-caption", x: cx, y: cy + 60, "text-anchor": "middle" },
-      "No rooms yet: lowcomm room create NAME --public-url URL"));
-  }
-  return root;
 }
 
-function drawNode(node, state, x, y, angle) {
-  const gpus = cap(node, "gpu_count");
-  const g = svg("g", { class: `node ${state}`, "data-ref": node.ref });
-  const status = state === "busy" ? `running ${node.leases}` : state;
-  g.append(svg("title", {}, `${node.ref} ${node.node_id.slice(0, 8)}: ${hardware(node)}, ${status}`));
-  if (gpus) {
-    const w = 38, h = 24;
-    for (let p = 0; p < 4; p++) {
-      const px = x - w / 2 + 6 + p * ((w - 12) / 3);
-      g.append(svg("line", { class: "pin", x1: px, y1: y - h / 2 - 5, x2: px, y2: y - h / 2 }));
-      g.append(svg("line", { class: "pin", x1: px, y1: y + h / 2, x2: px, y2: y + h / 2 + 5 }));
-    }
-    g.append(svg("rect", { class: "chip", x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 1.5 }));
-    g.append(svg("text", { class: "chip-text", x, y: y + 3.5, "text-anchor": "middle" }, gpus > 1 ? `GPU×${fmtNum(gpus)}` : "GPU"));
-  } else {
-    g.append(svg("circle", { class: "chip", cx: x, cy: y, r: 11 }));
-    g.append(svg("text", { class: "chip-text", x, y: y + 3.5, "text-anchor": "middle" }, "C"));
-  }
-  const [rx, ry] = polar(x, y, gpus ? 32 : 22, angle);
-  g.append(svg("text", { class: "ref", x: rx, y: ry + 4, "text-anchor": anchorFor(angle) }, node.ref));
-  return g;
-}
+// ---- summary ----
 
-function cell(label, value, unit = "", { wide = false, warn = false } = {}) {
-  const dd = el("dd", warn ? { class: "warn" } : {}, value);
-  if (unit) dd.append(" ", el("small", {}, unit));
-  return el("div", { class: wide ? "cell wide" : "cell" }, el("dt", {}, label), dd);
-}
-
-function drawTotals(rooms) {
+function drawSummary() {
+  const { rooms } = pool;
   const nodes = rooms.flatMap((r) => r.nodes);
-  const sum = (name) => nodes.reduce((s, n) => s + cap(n, name), 0);
-  const tasks = (state) => rooms.reduce((s, r) => s + (r.stats[state] ?? 0), 0);
-  const silent = rooms.reduce((s, r) => s + r.nodes.filter((n) => nodeState(n, r) === "silent").length, 0);
-  $("totals").replaceChildren(
-    cell("Nodes", String(nodes.length), silent ? `${silent} silent` : "", { warn: silent > 0 }),
-    cell("Rooms", String(rooms.length)),
-    cell("GPUs", fmtNum(sum("gpu_count"))),
-    cell("GPU memory", fmtGB(sum("gpu_vram_bytes")), "GB"),
-    cell("CPU cores", fmtNum(sum("cpu_count"))),
-    cell("RAM", fmtGB(sum("ram_bytes")), "GB"),
-    cell("Running", String(tasks("leased"))),
-    cell("Queued", String(tasks("pending"))),
-    cell("Done", String(tasks("done"))),
-    cell("Failed", String(tasks("failed")), "", { warn: tasks("failed") > 0 }),
-    cell("Coordinator", location.host, "", { wide: true }),
-  );
-}
+  const total = (state) => rooms.reduce((n, r) => n + r.stats[state], 0);
+  const sum = (name) => nodes.reduce((n, node) => n + cap(node, name), 0);
+  const working = rooms.flatMap((r) => r.nodes.filter((n) => n.leases && !isQuiet(n, r))).length;
+  const waiting = total("pending");
+  const queue = waiting ? `${plural(waiting, "task")} waiting` : "nothing waiting";
+  let headline;
+  if (!rooms.length) headline = "No rooms yet";
+  else if (!nodes.length) headline = `No nodes connected, ${queue}`;
+  else if (working) headline = `${working} of ${plural(nodes.length, "node")} working, ${queue}`;
+  else if (waiting) headline = `Nothing is running, but ${plural(waiting, "task")} ${waiting === 1 ? "is" : "are"} waiting`;
+  else headline = `All caught up, ${plural(nodes.length, "node")} idle`;
+  setText($("headline"), headline);
 
-function drawRoom(room) {
-  const s = room.stats;
-  const count = (label, value, warn = false) =>
-    el("div", {}, el("dt", {}, label), el("dd", warn ? { class: "warn" } : {}, String(value)));
-  const head = el("div", { class: "room-head" },
-    el("h2", {}, room.name, el("code", {}, room.room_id.slice(0, 8))),
-    el("dl", { class: "counts" },
-      count("queued", s.pending), count("running", s.leased), count("done", s.done), count("failed", s.failed, s.failed > 0)));
-  if (!room.nodes.length) {
-    return el("section", { class: "room", "aria-label": `Room ${room.name}` }, head,
-      el("p", { class: "empty" }, "No nodes in this room yet. Start one with its join code: ", el("code", {}, "lowcomm node")));
+  const gpus = sum("gpu_count");
+  setText($("capacity"), nodes.length
+    ? `${gpus ? `${plural(gpus, "GPU")} with ${bytes(sum("gpu_vram_bytes"))}` : "No GPUs"}, ${plural(sum("cpu_count"), "CPU core")}, ${bytes(sum("ram_bytes"))} RAM`
+    : rooms.length ? "Machines join with a room's join code." : "A room is where machines and tasks meet. Create the first one on this machine:");
+  $("command").hidden = nodes.length > 0;
+  setText($("command").firstChild, rooms.length ? "lowcomm node" : "lowcomm room create NAME --public-url URL");
+
+  const saved = rooms.filter((r) => r.journal_bytes !== null);
+  const facts = [["Coordinator", location.host], ["Version", pool.version], ["Up", span(pool.uptime_seconds)]];
+  if (saved.length) facts.push(["Journal", bytes(saved.reduce((n, r) => n + r.journal_bytes, 0))]);
+  pairs($("facts"), facts);
+
+  const issues = [];
+  for (const room of rooms) {
+    for (const node of room.nodes.filter((n) => isQuiet(n, room))) {
+      issues.push({ key: `quiet ${node.node_id}`, kind: "lost", text: `Node ${short(node.node_id)} in ${room.name} was last heard ${span(node.idle_seconds)} ago. ${node.leases ? "Its task goes to another node" : "It is dropped"} after ${span(room.lease_ttl)}.` });
+    }
+    const stuck = room.nodes.length ? room.tasks.filter((t) => t.state === "pending" && !room.nodes.some((n) => canRun(n, t))) : [];
+    if (stuck.length) {
+      const kinds = room.nodes.some((n) => n.kinds.includes(stuck[0].kind));
+      issues.push({ key: `stuck ${room.room_id}`, text: `${plural(stuck.length, "waiting task")} in ${room.name} can't run on any connected node: ${kinds ? `it takes at least ${needs(stuck[0])}` : `no node offers "${stuck[0].kind}"`}.`, open: stuck[0] });
+    }
+    if (room.stats.failed) {
+      const last = room.tasks.find((t) => t.state === "failed");
+      issues.push({ key: `failed ${room.room_id}`, text: `${plural(room.stats.failed, "task")} failed in ${room.name}.`, open: last });
+    }
   }
-  const cols = [["Ref"], ["Node"], ["GPUs", "r"], ["GPU mem", "r"], ["Compute", "r"], ["CPU", "r"], ["RAM", "r"], ["State"], ["Last seen", "r"], ["Workloads"]];
-  const header = el("tr", {}, ...cols.map(([name, cls]) => el("th", cls ? { class: cls, scope: "col" } : { scope: "col" }, name)));
-  const rows = room.nodes.map((node) => {
-    const state = nodeState(node, room);
-    const compute = cap(node, "gpu_compute_capability");
-    const vram = cap(node, "gpu_vram_bytes");
-    const workloads = node.kinds.join(", ");
-    return el("tr", { "data-ref": node.ref },
-      el("td", { class: "ref-cell" }, node.ref),
-      el("td", {}, el("code", {}, node.node_id.slice(0, 8))),
-      el("td", { class: "r" }, fmtNum(cap(node, "gpu_count"))),
-      el("td", { class: "r" }, vram ? `${fmtGB(vram)} GB` : "–"),
-      el("td", { class: "r" }, compute ? compute.toFixed(1) : "–"),
-      el("td", { class: "r" }, fmtNum(cap(node, "cpu_count"))),
-      el("td", { class: "r" }, `${fmtGB(cap(node, "ram_bytes"))} GB`),
-      el("td", {}, el("span", { class: `state ${state}` }, state === "busy" ? `running ${node.leases}` : state)),
-      el("td", { class: "r" }, `${node.idle_seconds.toFixed(0)} s ago`),
-      el("td", { class: "wl", title: workloads }, workloads));
+  if (rooms.length && !saved.length) issues.push({ key: "memory", kind: "note", text: "Started with --no-journal: a restart will lose every task." });
+  sync($("issues"), issues, (i) => i.key, () => el("li", {}, el("span")), (li, issue) => {
+    li.dataset.kind = issue.kind ?? "failed";
+    const [text] = li.children;
+    if (text.dataset.text === issue.text && text.dataset.task === (issue.open?.task_id ?? "")) return;
+    text.dataset.text = issue.text;
+    text.dataset.task = issue.open?.task_id ?? "";
+    text.replaceChildren(issue.text);
+    if (issue.open) text.append(" ", el("button", { class: "link", type: "button", "data-task": issue.open.task_id }, issue.key.startsWith("failed") ? "Show the latest" : "Show one"));
   });
-  return el("section", { class: "room", "aria-label": `Room ${room.name}` }, head,
-    el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, header), el("tbody", {}, ...rows))));
 }
 
-function highlight(ref) {
-  litRef = ref;
-  for (const node of document.querySelectorAll("[data-ref]")) {
-    node.classList.toggle("lit", node.getAttribute("data-ref") === ref);
+// ---- lanes ----
+
+const left = (ago) => 100 * (1 - Math.min(ago, windowSeconds) / windowSeconds);
+
+function drawAxis() {
+  const step = { 300: 60, 900: 180, 3600: 600 }[windowSeconds];
+  const zone = new Date(receivedAt).getTimezoneOffset() * 60;
+  const local = receivedAt / 1000 - zone;
+  const ticks = [];
+  for (let ago = local % step; ago < windowSeconds; ago += step) ticks.push({ at: Math.round((local - ago) / step), ago });
+  const gap = $("axis").clientWidth * step / windowSeconds;
+  const every = Math.max(1, Math.ceil(76 / gap));
+  sync($("grid"), ticks, (t) => t.at, () => el("i"), (node, t) => { node.style.insetInlineStart = `${left(t.ago)}%`; });
+  const labels = ticks.filter((t) => {
+    const x = $("axis").clientWidth * left(t.ago) / 100;
+    return t.at % every === 0 && x > 32 && x < $("axis").clientWidth - 80;
+  });
+  sync($("axis"), [...labels, { at: "now" }], (t) => t.at,
+    (t) => t.at === "now" ? el("time", { class: "now" }, "Now") : el("time"),
+    (node, t) => { if (t.at !== "now") { node.style.insetInlineStart = `${left(t.ago)}%`; setText(node, clock(t.ago, false)); } });
+}
+
+function drawFinished() {
+  const ended = pool.rooms.flatMap((r) => r.attempts).filter((a) => a.ended_ago !== null && a.ended_ago < windowSeconds);
+  const counts = Array.from({ length: BUCKETS }, (_, i) => ({ i, good: 0, bad: 0 }));
+  for (const a of ended) counts[BUCKETS - 1 - Math.floor(a.ended_ago / windowSeconds * BUCKETS)][a.outcome === "done" ? "good" : "bad"]++;
+  const peak = Math.max(1, ...counts.map((c) => c.good + c.bad));
+  sync($("finished"), counts, (c) => c.i, () => el("div", {}, el("b"), el("b")), (node, c) => {
+    node.firstChild.style.blockSize = `${100 * c.good / peak}%`;
+    node.lastChild.style.blockSize = `${100 * c.bad / peak}%`;
+  });
+  const done = ended.filter((a) => a.outcome === "done");
+  const cut = pool.rooms.some((r) => r.attempts.filter((a) => a.ended_ago !== null).length >= r.limit);
+  setText($("finished-text"), done.length
+    ? `${cut ? "Latest " : ""}${plural(done.length, "task")} finished, typically in ${span(median(done.map(ranFor)))}`
+    : pool.uptime_seconds < windowSeconds ? "Nothing finished since the coordinator started"
+    : `Nothing finished in the last ${{ 300: "5 minutes", 900: "15 minutes", 3600: "hour" }[windowSeconds]}`);
+  const bad = ended.length - done.length;
+  setText($("finished-peak"), bad ? `${plural(bad, "attempt")} didn't finish` : "");
+}
+
+function drawRooms() {
+  sync($("rooms"), pool.rooms, (r) => r.room_id,
+    () => el("section", {}, el("div", { class: "room-row" }, el("h3"), el("p"), el("p", { class: "problem" })), el("div")),
+    (section, room) => {
+      const [head, lanes] = section.children;
+      const oldest = room.tasks.find((t) => t.state === "pending");
+      setText(head.children[0], room.name);
+      const waiting = room.stats.pending ? `${room.stats.pending.toLocaleString()} waiting${oldest?.submitted_ago ? `, first in line for ${span(oldest.submitted_ago)}` : ""}` : "nothing waiting";
+      setText(head.children[1], `${plural(room.nodes.length, "node")}, ${waiting}, ${room.stats.done.toLocaleString()} done`);
+      setText(head.children[2], room.stats.failed ? `${room.stats.failed.toLocaleString()} failed` : "");
+      const known = new Set(room.nodes.map((n) => n.node_id));
+      const recent = room.attempts.filter((a) => a.ended_ago === null || a.ended_ago < windowSeconds);
+      const byNode = Map.groupBy(recent, (a) => a.node_id);
+      const gone = [...byNode.keys()].filter((id) => !known.has(id)).map((id) => ({ node_id: id, gone: true }));
+      const list = [...room.nodes, ...gone];
+      sync(lanes, list.length ? list : [{ node_id: "none" }], (n) => n.node_id,
+        (n) => n.node_id === "none" ? el("p", { class: "none" }, "No nodes. Machines join with this room's join code: ", el("code", {}, "lowcomm node")) : newLane(),
+        (lane, node) => { if (node.node_id !== "none") drawLane(lane, node, byNode.get(node.node_id) ?? [], room); });
+    });
+}
+
+const newLane = () => el("div", { class: "lane node" },
+  el("div", { class: "who" }, el("span", { class: "id" }), el("p")),
+  el("div", { class: "track" }, el("i", { class: "quiet" }), el("div")),
+  el("div", { class: "lease" }, el("strong"), el("div", { class: "note muted" }), el("div", { class: "meter" }, el("i"))));
+
+function drawLane(lane, node, attempts, room) {
+  const [who, track, lease] = lane.children;
+  setText(who.children[0], short(node.node_id));
+  const about = node.gone ? "Left the pool" : `${hardware(node)}, ${round(cap(node, "cpu_count"))} cores, ${bytes(cap(node, "ram_bytes"))} RAM`;
+  setText(who.children[1], about);
+  who.title = node.gone ? node.node_id : `${node.node_id}\n${about}\nRuns: ${node.kinds.join(", ")}${node.joined_seconds === null ? "" : `\nJoined ${span(node.joined_seconds)} ago`}`;
+
+  const quiet = !node.gone && isQuiet(node, room);
+  const [gap, runs] = track.children;
+  gap.hidden = !quiet;
+  gap.style.insetInlineStart = `${left(node.idle_seconds ?? 0)}%`;
+  const inTrack = track.clientWidth;
+  sync(runs, attempts, (a) => `${a.task_id} ${a.number}`,
+    (a) => el("button", { class: "run", type: "button", tabindex: "-1", "data-task": a.task_id }, short(a.task_id)),
+    (bar, a) => {
+      const from = left(startOf(a));
+      const width = left(a.ended_ago ?? 0) - from;
+      bar.dataset.outcome = a.outcome;
+      bar.style.insetInlineStart = `min(${from}%, 100% - 3px)`;
+      bar.style.inlineSize = `${width}%`;
+      bar.classList.toggle("narrow", inTrack * width / 100 < 76);
+      bar.title = `Task ${short(a.task_id)}, attempt ${a.number}\n${STATE_WORDS[a.outcome]}, ${span(ranFor(a))}${a.started_ago === null ? " since the coordinator restarted" : `\nStarted ${clock(a.started_ago)}`}`;
+    });
+  const tally = Object.entries(Object.groupBy(attempts, (a) => a.outcome)).map(([k, v]) => `${v.length} ${STATE_WORDS[k].toLowerCase()}`).join(", ");
+  runs.setAttribute("role", "group");
+  runs.setAttribute("aria-label", `Attempts by ${short(node.node_id)}: ${tally || "none"}`);
+
+  const [word, note, meter] = lease.children;
+  const held = attempts.filter((a) => a.outcome === "running").sort((a, b) => a.expires_in - b.expires_in)[0];
+  const state = node.gone ? "gone" : quiet ? "quiet" : held ? "busy" : "idle";
+  lease.dataset.state = state;
+  setText(word, { gone: "Gone", quiet: "Quiet", busy: "Running", idle: "Idle" }[state]);
+  setText(note, node.gone ? "" : held ? `lease ends in ${span(held.expires_in)}` : `heard ${span(node.idle_seconds)} ago`);
+  meter.hidden = !held;
+  if (held) {
+    const share = Math.max(0, Math.min(1, held.expires_in / room.lease_ttl));
+    meter.firstChild.style.inlineSize = `${100 * share}%`;
+    meter.toggleAttribute("data-low", share < 0.5);
   }
 }
 
-function render(pool) {
-  const rooms = withRefs(pool);
-  $("schematic").replaceChildren(drawSchematic(rooms));
-  drawTotals(rooms);
-  $("rooms").replaceChildren(...rooms.map(drawRoom));
-  if (litRef) highlight(litRef);
+// ---- tasks ----
+
+function detailText(task) {
+  if (task.state === "done") return task.result_bytes === null ? "" : `Returned ${bytes(task.result_bytes)}`;
+  if (task.error) return task.state === "failed" ? task.error : `Last try: ${task.error}`;
+  return needs(task) ? `Needs ${needs(task)}` : "";
+}
+
+function drawTasks() {
+  const order = { leased: 0, pending: 1, failed: 2, done: 2 };
+  const all = pool.rooms.flatMap((r) => r.tasks)
+    .sort((a, b) => order[a.state] - order[b.state] || (a.finished_ago ?? Infinity) - (b.finished_ago ?? Infinity) || 0);
+  const count = (state) => pool.rooms.reduce((n, r) => n + (state === "all" ? r.stats.pending + r.stats.leased + r.stats.done + r.stats.failed : r.stats[state]), 0);
+  sync($("filter"), FILTERS, (f) => f[0],
+    ([value, label]) => {
+      const input = el("input", { type: "radio", name: "filter", value });
+      input.checked = value === filter;
+      return el("label", {}, input, label, el("span", { class: "num" }));
+    },
+    (label, [value]) => setText(label.lastChild, count(value).toLocaleString()));
+
+  const text = $("search").value.trim().toLowerCase();
+  const found = all.filter((t) => (filter === "all" || t.state === filter)
+    && (!text || [t.task_id, t.node_id, t.room.name, t.kind, t.error].some((v) => v?.toLowerCase().includes(text))));
+  const shown = found.slice(0, rowsShown);
+  sync($("rows"), shown, (t) => t.task_id,
+    (t) => el("tr", {},
+      el("td", {}, el("button", { class: "link task-link", type: "button", "data-task": t.task_id }, short(t.task_id))),
+      el("td", {}, el("span", { class: "state" })), el("td", { class: "col-mid room-name" }), el("td", { class: "col-opt id" }),
+      el("td", { class: "col-opt r" }), el("td", { class: "col-mid r" }), el("td", { class: "r" }), el("td", { class: "col-mid why" })),
+    (row, t) => {
+      const cells = row.children;
+      const state = cells[1].firstChild;
+      state.dataset.state = t.error === "cancelled" ? "cancelled" : t.state;
+      setText(state, STATE_WORDS[state.dataset.state]);
+      setText(cells[2], t.room.name);
+      cells[2].title = t.room.name;
+      setText(cells[3], t.node_id ? short(t.node_id) : "");
+      setText(cells[4], t.attempts ? `${t.attempts} of ${t.room.max_attempts}` : "");
+      setText(cells[5], t.waited === null ? "" : span(t.waited));
+      setText(cells[6], t.ran === null ? "" : span(t.ran));
+      setText(cells[7], detailText(t));
+      cells[7].title = detailText(t);
+    });
+  document.querySelector("table").hidden = !shown.length;
+  const total = count(filter);
+  setText($("table-note"), !count("all") ? "No tasks yet. Submit some with an owner code: lowcomm infer --model MODEL --prompts FILE"
+    : !shown.length ? (text ? "No recent task matches that search." : "No tasks in this state.")
+    : `Showing ${shown.length.toLocaleString()} of ${(text ? found.length : total).toLocaleString()}`
+      + (!text && found.length === shown.length && total > found.length ? `. The page lists up to ${pool.rooms[0].limit} waiting and ${pool.rooms[0].limit} finished tasks per room.` : ""));
+  $("more").hidden = found.length <= shown.length;
+}
+
+// ---- one task ----
+
+function drawDetail() {
+  if (!openTask) return;
+  const task = pool.rooms.flatMap((r) => r.tasks).find((t) => t.task_id === openTask);
+  if (!task) {
+    setText($("detail-title"), "No longer in the recent list");
+    return;
+  }
+  const state = task.error === "cancelled" ? "cancelled" : task.state;
+  setText($("detail-title"), `${STATE_WORDS[state]}${task.finished_ago === null ? "" : ` at ${clock(task.finished_ago)}`}`);
+  setText($("detail-id"), task.task_id);
+  $("detail-error").hidden = !task.error || state === "cancelled";
+  setText($("detail-error").lastElementChild, task.error ?? "");
+  const entries = [
+    ["Room", task.room.name],
+    ["Kind", task.kind],
+    ["Submitted", task.submitted_ago === null ? "Before the coordinator restarted" : `${clock(task.submitted_ago)}, ${span(task.submitted_ago)} ago`],
+  ];
+  if (task.waited !== null) entries.push([task.state === "pending" ? "Waiting for" : "Waited", span(task.waited)]);
+  entries.push(
+    ["Needs", needs(task) ? `At least ${needs(task)}` : "Any node that runs this kind"],
+    ["Time limit", task.max_seconds === null ? "None" : `${span(task.max_seconds)} per attempt`],
+    ["Attempts", `${task.attempts} of ${task.room.max_attempts}`],
+    ["Input", task.payload_bytes === null ? "Unknown" : bytes(task.payload_bytes)],
+  );
+  if (task.result_bytes !== null) entries.push(["Result", bytes(task.result_bytes)]);
+  sync($("detail-pairs"), entries.flatMap(([k, v]) => [["dt", k, k], ["dd", k, v]]), (e) => e[0] + e[1], ([tag]) => el(tag), (node, [, , text]) => setText(node, text));
+  const missing = task.attempts - task.tries.length;
+  const tries = missing > 0 ? [...task.tries, { number: 0 }] : task.tries;
+  sync($("detail-tries"), tries.length ? tries : [{ number: -1 }], (a) => a.number,
+    () => el("li", {}, el("span", { class: "num muted" }), el("span", { class: "state" }), el("span", { class: "num" }), el("p")),
+    (li, a) => {
+      const [number, word, time, reason] = li.children;
+      word.hidden = a.number < 1;
+      setText(number, a.number < 1 ? "" : String(a.number));
+      if (a.number < 1) {
+        setText(reason, a.number ? "Not started yet." : `${plural(missing, "earlier attempt")} no longer on record.`);
+        return;
+      }
+      word.dataset.state = a.outcome;
+      setText(word, STATE_WORDS[a.outcome]);
+      setText(time, `${span(ranFor(a))} on ${short(a.node_id)}${a.started_ago === null ? "" : `, from ${clock(a.started_ago)}`}`);
+      setText(reason, a.outcome === "failed" ? a.reason : "");
+    });
+}
+
+function show(taskId) {
+  openTask = taskId;
+  drawDetail();
+  $("detail").showModal();
+}
+
+// ---- keeping it fresh ----
+
+function render() {
+  drawSummary();
+  const empty = !pool.rooms.length;
+  $("timeline").hidden = empty;
+  $("tasks").hidden = empty;
+  if (empty) return;
+  drawAxis();
+  drawFinished();
+  drawRooms();
+  drawTasks();
+  drawDetail();
 }
 
 async function refresh() {
+  clearTimeout(timer);
   const key = storedKey();
   if (!key) return showSignin();
   try {
-    lastPool = await rpc("pool", {}, key);
-    lastUpdated = new Date();
-    render(lastPool);
+    const data = await rpc("overview", {}, key);
+    if (storedKey() !== key) return;
+    receivedAt = Date.now();
+    pool = data;
+    index(pool);
     showApp();
+    render();
     document.body.dataset.state = "live";
     $("banner").hidden = true;
-    $("updated").textContent = `live, ${lastUpdated.toLocaleTimeString()}`;
+    setText($("updated"), `Updated ${clock(0)}`);
   } catch (error) {
     if (error.unauthorized) {
       storeKey(null);
@@ -504,49 +798,49 @@ async function refresh() {
     }
     showApp();
     document.body.dataset.state = "stale";
-    $("updated").textContent = lastUpdated ? `last update ${lastUpdated.toLocaleTimeString()}` : "not connected";
+    setText($("updated"), receivedAt ? `Last heard ${clock(0)}` : "Not connected");
     $("banner").hidden = false;
-    $("banner").textContent = `Coordinator unreachable (${error.message}). ${lastPool ? "Showing the last known state. " : ""}Retrying every ${REFRESH_MS / 1000} s.`;
+    setText($("banner"), `Can't reach the coordinator (${error.message}). ${pool ? "This is the last known state. " : ""}Trying again every ${REFRESH_MS / 1000} seconds.`);
   }
-  timer = setTimeout(refresh, REFRESH_MS);
+  clearTimeout(timer);
+  if (!document.hidden) timer = setTimeout(refresh, REFRESH_MS);
 }
 
 function showApp() { $("signin").hidden = true; $("app").hidden = false; }
 
 function showSignin(message = "") {
   clearTimeout(timer);
-  lastPool = null;
-  lastUpdated = null;
+  pool = receivedAt = null;
+  if ($("detail").open) $("detail").close();
   $("app").hidden = true;
   $("signin").hidden = false;
   $("key-error").textContent = message;
-  $("key").setAttribute("aria-invalid", message ? "true" : "false");
+  $("key").setAttribute("aria-invalid", String(Boolean(message)));
   $("key").focus();
 }
 
 $("login").addEventListener("submit", (event) => {
   event.preventDefault();
   const key = $("key").value.trim();
-  if (!key) {
-    $("key-error").textContent = "Enter the admin key.";
-    $("key").setAttribute("aria-invalid", "true");
-    return;
-  }
+  if (!key) return showSignin("Enter the admin key.");
   storeKey(key);
   $("key").value = "";
-  clearTimeout(timer);
   refresh();
 });
-
 $("forget").addEventListener("click", () => { storeKey(null); showSignin(); });
-
-for (const container of [$("schematic"), $("rooms")]) {
-  container.addEventListener("pointerover", (event) => {
-    const target = event.target.closest?.("[data-ref]");
-    highlight(target ? target.getAttribute("data-ref") : null);
-  });
-  container.addEventListener("pointerleave", () => highlight(null));
-}
+$("window").addEventListener("change", (event) => { windowSeconds = Number(event.target.value); if (pool) render(); });
+$("filter").addEventListener("change", (event) => { filter = event.target.value; rowsShown = ROWS_STEP; drawTasks(); });
+$("search").addEventListener("input", () => { rowsShown = ROWS_STEP; if (pool) drawTasks(); });
+$("more").addEventListener("click", () => { rowsShown += 4 * ROWS_STEP; drawTasks(); });
+$("app").addEventListener("click", (event) => {
+  const target = event.target.closest("button[data-task]");
+  if (target) show(target.dataset.task);
+});
+$("close").addEventListener("click", () => $("detail").close());
+$("detail").addEventListener("click", (event) => { if (event.target === $("detail")) $("detail").close(); });
+$("detail").addEventListener("close", () => { openTask = null; });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && storedKey()) refresh(); });
+new ResizeObserver(() => { if (pool?.rooms.length) { drawAxis(); drawRooms(); } }).observe($("rooms"));
 
 refresh();
 </script>

@@ -1,4 +1,9 @@
-# lowcomm
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/logo.svg" alt="lowcomm" height="88">
+  </picture>
+</h1>
 
 **Join scattered GPUs into one pool and run work on it.** Your laptop, a
 friend's gaming PC, a lab desktop behind a firewall, a Kaggle or Colab
@@ -9,10 +14,11 @@ once from anywhere.
 [![Python](https://img.shields.io/pypi/pyversions/lowcomm)](https://pypi.org/project/lowcomm/)
 [![License](https://img.shields.io/pypi/l/lowcomm)](LICENSE)
 
-![The lowcomm dashboard: a schematic of the coordinator wired to five nodes in three rooms, with pool totals](https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/dashboard-light.png)
+![The lowcomm dashboard: one row per node, with every task attempt of the last 15 minutes drawn as a bar on a shared clock](https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/dashboard-light.png)
 
-<sub>The dashboard, showing demo data: three rooms, five nodes. N1 is running a
-task, N3 has missed its heartbeats.</sub>
+<sub>The dashboard, showing demo data: every task attempt of the last 15
+minutes, one row per node. Red bars failed and were retried. The hatched bar is
+a node that went silent, so its task moved to another one.</sub>
 
 ---
 
@@ -73,7 +79,7 @@ been verified matters, so see [Status and limits](#status-and-limits).
 | **Batch inference** | `lowcomm infer` runs any Hugging Face causal LM over a file of prompts across the pool and returns results in order. |
 | **Your own code** | Any Python function `bytes -> bytes` can be a workload. See Tutorial 2. |
 | **Reachability** | Works through ngrok, Tailscale Funnel, or a public IP with built-in TLS pinned through the room code. |
-| **Dashboard** | A live schematic of the pool at `http://127.0.0.1:8471/` on the coordinator machine. |
+| **Dashboard** | Which node ran what, when, and what went wrong, at `http://127.0.0.1:8471/` on the coordinator machine. |
 | **Control** | Cancel tasks, set per-task time limits, and finished results are cleaned up automatically. |
 | **Safety** | No pickle anywhere on the network. Keys are stored only as hashes, admin is loopback only, and nodes load safetensors weights only. |
 
@@ -139,6 +145,26 @@ A task is retried up to `--max-attempts` times (3 by default) and then marked
 failed with the reason. The submitter can also give each attempt a maximum
 duration (`--task-timeout`): an attempt that hangs while its node keeps
 heartbeating is taken back too.
+
+### The journal: how a coordinator crash doesn't lose work
+
+Every change (a task submitted, a lease granted, a result accepted) is written
+to a journal file and flushed to the disk *before* the coordinator answers. A
+restarted coordinator replays the file and carries on:
+- Finished results, queued tasks, the queue order and attempt counts are all kept.
+- A node that was busy during the crash keeps its lease and finishes its task.
+- Requests that arrive together share one disk flush.
+- A half-written record at the end of the file is dropped: nobody was told it
+  succeeded. Damage anywhere else stops the coordinator from starting, instead
+  of silently losing work.
+- If the disk fails or fills up, the coordinator exits with code 1.
+
+There is one file per room, in `~/.lowcomm/journal` (next to the rooms file),
+readable only by you. It holds your prompts and results **unencrypted** until
+they expire (`--retain-finished`) and the file is next compacted. Closing a
+room deletes its file. `--no-journal` keeps everything in memory instead.
+
+See it survive being killed: `python examples/crash_demo.py`
 
 ### The wire format
 
@@ -509,7 +535,7 @@ key. It refreshes every 2 seconds.
 
 <table>
 <tr>
-<td><img src="https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/dashboard-dark.png" alt="The dashboard in dark mode, drawn like a blueprint" width="560"></td>
+<td><img src="https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/dashboard-dark.png" alt="A failed task opened on the dashboard in dark mode: its error, limits and all three attempts" width="560"></td>
 <td><img src="https://raw.githubusercontent.com/Omdeepb69/LowComm/main/docs/images/dashboard-phone.png" alt="The dashboard on a phone" width="200"></td>
 </tr>
 </table>
@@ -518,19 +544,21 @@ key. It refreshes every 2 seconds.
 phone.</sub>
 
 How to read it:
-- **The schematic:** the coordinator sits in the middle, and each room is an
-  arc around it.
-  - GPU nodes are drawn as chips, `GPU×2` for a two-GPU machine. CPU-only
-    nodes are circles marked `C`.
-  - A thin wire is an idle node.
-  - A thick, moving dashed wire is a node running a task.
-  - A dotted orange wire is a node that missed heartbeats for more than half
-    the lease time, probably gone.
-- **The panel on the right:** totals for nodes, GPUs, GPU memory, CPU
-  cores, RAM, and running, queued, done and failed tasks.
-- **The tables below:** one per room. The tables and the schematic use the
-  same references (`N1`, `N2`, ...). Hover either to highlight the node in
-  both.
+- **The headline** says how many nodes are working and how many tasks wait.
+  Next to it are the things that need you: nodes that stopped answering, tasks
+  no connected node can run, and tasks that failed.
+- **Nodes:** one row per node, one bar per attempt, over the last 5 minutes,
+  15 minutes or hour.
+  - Teal finished, blue is running, red failed or ran over its time limit.
+  - Hatched amber is a node that went silent. Its task goes to another node
+    when the lease ends. The countdown on the right shows how long that is.
+  - Nodes that left stay listed while their attempts are in view.
+- **Tasks:** running first, then waiting, then finished. Filter by state, or
+  search by id, node, room or error. Open a task (or click its bar) for the
+  full error, its limits and sizes, and every attempt.
+- **How much it keeps:** up to 300 waiting tasks, 300 finished tasks and 300
+  ended attempts per room. After a coordinator restart, times from before it
+  are shown as unknown.
 - **Connection lost:** a banner appears and the last known state stays on
   screen until the coordinator answers again.
 
@@ -559,6 +587,7 @@ HTML. The key is kept for the browser tab only.
 lowcomm key                                    # print a fresh random admin key
 lowcomm coordinator [--host H] [--port 8470] [--admin-port 8471]
                     [--lease-ttl 30] [--max-attempts 3] [--retain-finished 3600]
+                    [--journal-dir DIR | --no-journal]
                     [--tls-self-signed | --tls-cert C --tls-key K]
 lowcomm room create NAME --public-url URL      # prints owner and join codes
 lowcomm room list                              # rooms, nodes, task counts
@@ -633,7 +662,7 @@ lowcomm is early. Tested so far:
 
 | Setup | Status |
 |---|---|
-| Linux, CPU, loopback | **runs**: the test suite (197 tests) and real model runs (SmolLM2-135M-Instruct) |
+| Linux, CPU, loopback | **runs**: the test suite (425 tests) and real model runs (SmolLM2-135M-Instruct) |
 | Through an ngrok tunnel over the internet | **runs**: node, submitter and coordinator on one laptop, all traffic going through ngrok |
 | Pinned TLS (`--tls-self-signed`) | **runs** on a LAN address, not yet over the internet |
 | GPUs (CUDA, fp16 on T4) | code path exists, **not yet run on a GPU** |
@@ -641,12 +670,15 @@ lowcomm is early. Tested so far:
 | Windows, macOS, Apple `mps` | supported in code, **not yet run**; CI is configured for all three but hasn't run |
 
 Known limits:
-- **Tasks live in memory:** a coordinator restart loses queued and running
-  tasks. Rooms and codes survive.
+- **A submit can be saved without you hearing back:** if the coordinator
+  crashes just before its answer, the task runs anyway. Submitting again runs
+  it twice.
+- **Time limits restart with the coordinator:** a running task gets its full
+  `--task-timeout` again after a restart.
 - **Keys are bearer tokens:** whoever can read the decrypted traffic (for
   example a tunnel provider) can see them.
-- **One coordinator:** it's a single point of failure. Nodes keep retrying
-  until it's back.
+- **One coordinator:** while it's down, nothing new is handed out. Nodes keep
+  retrying until it's back. If its disk is lost, so are the tasks.
 
 Also in the package, not yet connected to the pool (`lowcomm.training`):
 - a small GPT in plain torch;
