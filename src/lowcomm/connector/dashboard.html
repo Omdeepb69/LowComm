@@ -287,9 +287,6 @@
         </div>
         <fieldset class="choice" id="window" style="margin: 0; padding: 0">
           <legend class="sr">Time shown</legend>
-          <label><input type="radio" name="window" value="300">5 min</label>
-          <label><input type="radio" name="window" value="900" checked>15 min</label>
-          <label><input type="radio" name="window" value="3600">1 hour</label>
         </fieldset>
       </div>
       <div class="lanes">
@@ -341,10 +338,9 @@
 // Node-supplied values are only ever set as text, never as HTML.
 
 const HEADER = 40;
-const REFRESH_MS = 2000;
 const KEY_ITEM = "lowcomm-admin-key";
 const BUCKETS = 60;
-const ROWS_STEP = 25;
+const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
 const FILTERS = [["all", "All"], ["leased", "Running"], ["pending", "Waiting"], ["failed", "Failed"], ["done", "Done"]];
 const STATE_WORDS = { pending: "Waiting", leased: "Running", done: "Done", failed: "Failed", running: "Running", lost: "Went silent", overtime: "Over time", cancelled: "Cancelled" };
 const $ = (id) => document.getElementById(id);
@@ -352,10 +348,12 @@ const $ = (id) => document.getElementById(id);
 let timer = null;
 let pool = null;
 let receivedAt = null;
-let windowSeconds = 900;
+// The coordinator sends its own settings; these hold only until its first answer.
+let settings = { refresh_seconds: 2, windows: [], rows: 25 };
+let windowSeconds = null;
 let filter = "all";
 let openTask = null;
-let rowsShown = ROWS_STEP;
+let rowsShown = settings.rows;
 
 function storedKey() { try { return sessionStorage.getItem(KEY_ITEM); } catch { return null; } }
 function storeKey(key) {
@@ -552,13 +550,13 @@ function drawSummary() {
 const left = (ago) => 100 * (1 - Math.min(ago, windowSeconds) / windowSeconds);
 
 function drawAxis() {
-  const step = { 300: 60, 900: 180, 3600: 600 }[windowSeconds];
+  const step = TICK_STEPS.find((s) => windowSeconds / s <= 6) ?? windowSeconds / 6;
   const zone = new Date(receivedAt).getTimezoneOffset() * 60;
   const local = receivedAt / 1000 - zone;
   const ticks = [];
   for (let ago = local % step; ago < windowSeconds; ago += step) ticks.push({ at: Math.round((local - ago) / step), ago });
   const gap = $("axis").clientWidth * step / windowSeconds;
-  const every = Math.max(1, Math.ceil(76 / gap));
+  const every = Math.max(1, Math.ceil((step < 60 ? 104 : 76) / gap));
   sync($("grid"), ticks, (t) => t.at, () => el("i"), (node, t) => { node.style.insetInlineStart = `${left(t.ago)}%`; });
   const labels = ticks.filter((t) => {
     const x = $("axis").clientWidth * left(t.ago) / 100;
@@ -566,7 +564,7 @@ function drawAxis() {
   });
   sync($("axis"), [...labels, { at: "now" }], (t) => t.at,
     (t) => t.at === "now" ? el("time", { class: "now" }, "Now") : el("time"),
-    (node, t) => { if (t.at !== "now") { node.style.insetInlineStart = `${left(t.ago)}%`; setText(node, clock(t.ago, false)); } });
+    (node, t) => { if (t.at !== "now") { node.style.insetInlineStart = `${left(t.ago)}%`; setText(node, clock(t.ago, step < 60)); } });
 }
 
 function drawFinished() {
@@ -583,7 +581,7 @@ function drawFinished() {
   setText($("finished-text"), done.length
     ? `${cut ? "Latest " : ""}${plural(done.length, "task")} finished, typically in ${span(median(done.map(ranFor)))}`
     : pool.uptime_seconds < windowSeconds ? "Nothing finished since the coordinator started"
-    : `Nothing finished in the last ${{ 300: "5 minutes", 900: "15 minutes", 3600: "hour" }[windowSeconds]}`);
+    : `Nothing finished in the last ${windowName(windowSeconds, "minute")}`);
   const bad = ended.length - done.length;
   setText($("finished-peak"), bad ? `${plural(bad, "attempt")} didn't finish` : "");
 }
@@ -761,6 +759,25 @@ function show(taskId) {
   $("detail").showModal();
 }
 
+// ---- the coordinator's settings ----
+
+// 300 -> "5 min" on a button, "5 minutes" in a sentence; one hour is "hour" there.
+function windowName(seconds, minute = "min") {
+  const [n, unit] = seconds % 3600 === 0 ? [seconds / 3600, "hour"] : seconds >= 60 ? [round(seconds / 60), minute] : [seconds, "second"];
+  if (minute === "minute" && n === 1) return unit;
+  return unit === "min" ? `${n} min` : plural(n, unit);
+}
+
+function useSettings(next) {
+  const first = windowSeconds === null;
+  if (first) rowsShown = next.rows;
+  settings = next;
+  if (!next.windows.includes(windowSeconds)) windowSeconds = next.windows[Math.floor(next.windows.length / 2)];
+  sync($("window"), next.windows, (s) => s,
+    (s) => el("label", {}, el("input", { type: "radio", name: "window", value: s }), windowName(s)),
+    (label, s) => { label.firstChild.checked = s === windowSeconds; });
+}
+
 // ---- keeping it fresh ----
 
 function render() {
@@ -785,6 +802,7 @@ async function refresh() {
     if (storedKey() !== key) return;
     receivedAt = Date.now();
     pool = data;
+    useSettings(pool.dashboard);
     index(pool);
     showApp();
     render();
@@ -800,10 +818,10 @@ async function refresh() {
     document.body.dataset.state = "stale";
     setText($("updated"), receivedAt ? `Last heard ${clock(0)}` : "Not connected");
     $("banner").hidden = false;
-    setText($("banner"), `Can't reach the coordinator (${error.message}). ${pool ? "This is the last known state. " : ""}Trying again every ${REFRESH_MS / 1000} seconds.`);
+    setText($("banner"), `Can't reach the coordinator (${error.message}). ${pool ? "This is the last known state. " : ""}Trying again every ${plural(settings.refresh_seconds, "second")}.`);
   }
   clearTimeout(timer);
-  if (!document.hidden) timer = setTimeout(refresh, REFRESH_MS);
+  if (!document.hidden) timer = setTimeout(refresh, 1000 * settings.refresh_seconds);
 }
 
 function showApp() { $("signin").hidden = true; $("app").hidden = false; }
@@ -829,9 +847,9 @@ $("login").addEventListener("submit", (event) => {
 });
 $("forget").addEventListener("click", () => { storeKey(null); showSignin(); });
 $("window").addEventListener("change", (event) => { windowSeconds = Number(event.target.value); if (pool) render(); });
-$("filter").addEventListener("change", (event) => { filter = event.target.value; rowsShown = ROWS_STEP; drawTasks(); });
-$("search").addEventListener("input", () => { rowsShown = ROWS_STEP; if (pool) drawTasks(); });
-$("more").addEventListener("click", () => { rowsShown += 4 * ROWS_STEP; drawTasks(); });
+$("filter").addEventListener("change", (event) => { filter = event.target.value; rowsShown = settings.rows; drawTasks(); });
+$("search").addEventListener("input", () => { rowsShown = settings.rows; if (pool) drawTasks(); });
+$("more").addEventListener("click", () => { rowsShown += 4 * settings.rows; drawTasks(); });
 $("app").addEventListener("click", (event) => {
   const target = event.target.closest("button[data-task]");
   if (target) show(target.dataset.task);

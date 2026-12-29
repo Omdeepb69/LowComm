@@ -1,3 +1,4 @@
+import socket
 import threading
 import time
 import urllib.error
@@ -23,6 +24,7 @@ from lowcomm.connector.errors import (
     UnknownRoom,
 )
 from lowcomm.connector.http import (
+    DashboardConfig,
     HttpAdminClient,
     HttpCoordinatorClient,
     admin_server,
@@ -434,3 +436,48 @@ def test_room_server_serves_no_page_and_accepts_any_host(served: ServedRoom) -> 
     with pytest.raises(urllib.error.HTTPError) as info:
         urllib.request.urlopen(request, timeout=5)
     assert info.value.code == 404  # reached the coordinator: unknown task
+
+
+def test_admin_server_refuses_a_public_address(tmp_path: Path) -> None:
+    registry = RoomRegistry(tmp_path / "rooms.json", lambda _: Coordinator(CoordinatorConfig()))
+    with pytest.raises(ValueError, match="loopback"):
+        admin_server(registry, admin_key=ADMIN_KEY, host="0.0.0.0", port=0)
+
+
+def test_an_admin_reply_may_be_much_larger_than_a_request(tmp_path: Path) -> None:
+    registry = RoomRegistry(tmp_path / "rooms.json", lambda _: Coordinator(CoordinatorConfig()))
+    coordinator = registry.coordinator(registry.create("big").room_id)
+    for _ in range(600):
+        coordinator.register({"cpu_count": 8.0, "ram_bytes": 16e9}, ["infer"])
+    with admin_server(registry, admin_key=ADMIN_KEY, port=0) as server:
+        [(_, nodes)] = HttpAdminClient(server.url, key=ADMIN_KEY, timeout=10).pool()
+    assert len(nodes) == 600
+
+
+def test_ipv6_loopback(tmp_path: Path) -> None:
+    registry = RoomRegistry(tmp_path / "rooms.json", lambda _: Coordinator(CoordinatorConfig()))
+    try:
+        server = admin_server(registry, admin_key=ADMIN_KEY, host="::1", port=0)
+    except OSError:
+        pytest.skip("no IPv6 here")
+    with server:
+        assert server.url.startswith("http://[::1]:")
+        assert HttpAdminClient(server.url, key=ADMIN_KEY, timeout=5).list_rooms() == []
+
+
+def test_silent_connections_are_closed_after_the_idle_timeout(tmp_path: Path) -> None:
+    registry = RoomRegistry(tmp_path / "rooms.json", lambda _: Coordinator(CoordinatorConfig()))
+    with room_server(
+        registry, host="127.0.0.1", port=0, max_body_bytes=MAX_BODY, idle_timeout=0.2
+    ) as server:
+        address = ("127.0.0.1", int(server.url.rsplit(":", 1)[1]))
+        with socket.create_connection(address, timeout=5) as conn:
+            assert conn.recv(1) == b""
+
+
+@pytest.mark.parametrize(
+    "bad", [{"refresh_seconds": 0}, {"rows": 0}, {"windows": ()}, {"windows": (0,)}]
+)
+def test_dashboard_settings_are_checked(bad: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="dashboard"):
+        DashboardConfig(**bad)

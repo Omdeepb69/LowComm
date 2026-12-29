@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,14 @@ WORDS = [
     "[UNK]", "[EOS]",
     "the", "a", "cat", "dog", "sat", "ran", "on", "mat", "fast", "big", "small", "red",
 ]  # fmt: skip
+
+
+@pytest.fixture(autouse=True)
+def no_personal_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Tests must not see the config file or LOWCOMM_ variables of whoever runs them."""
+    for name in [n for n in os.environ if n.startswith("LOWCOMM_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("LOWCOMM_HOME", str(tmp_path / "lowcomm-home"))
 
 
 @pytest.fixture(scope="session")

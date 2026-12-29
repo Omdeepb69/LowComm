@@ -1,6 +1,6 @@
 [project]
 name = "lowcomm"
-version = "0.1.2"
+version = "0.2.0"
 description = "Join scattered GPUs (laptops, lab machines, Kaggle, Colab) into one pool and run work on it."
 readme = "README.md"
 license = "Apache-2.0"
@@ -54,6 +54,8 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "examples/*.py"]
+mypy_path = ["src", "examples"]
+explicit_package_bases = true
 # torch and transformers leave some methods (e.g. Tensor.backward) unannotated.
 untyped_calls_exclude = ["torch", "transformers"]

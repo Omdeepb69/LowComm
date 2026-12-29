@@ -373,7 +373,7 @@ def test_activity_after_a_restart_admits_which_times_are_unknown(tmp_path: Path)
     first.close()
 
     second = start(tmp_path / "j", FakeClock())
-    seen = second.activity(10)
+    seen = second.activity(10, error_chars=2000)
 
     tasks = {t.task_id: t for t in seen.tasks}
     assert tasks.keys() == {done, running, waiting}

@@ -53,8 +53,6 @@ Clock = Callable[[], float]
 LEASE_EXPIRED = "lease expired"
 OVER_TIME = "exceeded the task's max duration"
 CANCELLED = "cancelled"
-SHOWN_ERROR_CHARS = 2000
-"""Error text comes from nodes and may be huge: ``activity`` cuts it to this."""
 
 
 def new_id() -> str:
@@ -243,7 +241,9 @@ def _ago(now: float, at: float | None) -> float | None:
     return None if at is None else now - at
 
 
-def _attempt_info(now: float, lease: _Lease, ended_at: float | None) -> AttemptInfo:
+def _attempt_info(
+    now: float, lease: _Lease, ended_at: float | None, error_chars: int
+) -> AttemptInfo:
     return AttemptInfo(
         lease.task_id,
         lease.node_id,
@@ -252,17 +252,17 @@ def _attempt_info(now: float, lease: _Lease, ended_at: float | None) -> AttemptI
         _ago(now, lease.started_at),
         _ago(now, ended_at),
         min(lease.expires_at, lease.deadline) - now if ended_at is None else None,
-        None if lease.reason is None else lease.reason[:SHOWN_ERROR_CHARS],
+        None if lease.reason is None else lease.reason[:error_chars],
     )
 
 
-def _task_info(now: float, task_id: str, task: _Task) -> TaskInfo:
+def _task_info(now: float, task_id: str, task: _Task, error_chars: int) -> TaskInfo:
     return TaskInfo(
         task_id,
         task.kind,
         task.state,
         task.attempts,
-        None if task.error is None else task.error[:SHOWN_ERROR_CHARS],
+        None if task.error is None else task.error[:error_chars],
         dict(task.requirements),
         task.max_seconds,
         task.payload_bytes,
@@ -428,20 +428,23 @@ class Coordinator:
                 for node_id, node in self._nodes.items()
             ]
 
-    def activity(self, limit: int) -> Activity:
+    def activity(self, limit: int, error_chars: int) -> Activity:
         """What the pool is doing and did recently. At most ``limit`` waiting tasks,
-        finished tasks and ended attempts, so the cost doesn't grow with the queue."""
+        finished tasks and ended attempts, so the cost doesn't grow with the queue.
+        Error text comes from nodes and may be huge: it is cut to ``error_chars``."""
         with self._operation() as now:
             ended = islice(reversed(self._retired_leases.items()), limit)
-            attempts = [_attempt_info(now, lease, None) for lease in self._active.values()]
-            attempts += [_attempt_info(now, self._finished[i], at) for i, at in ended]
+            attempts = [
+                _attempt_info(now, lease, None, error_chars) for lease in self._active.values()
+            ]
+            attempts += [_attempt_info(now, self._finished[i], at, error_chars) for i, at in ended]
             tasks = (
                 *(lease.task_id for lease in self._active.values()),
                 *islice(self._pending, limit),
                 *islice(reversed(self._retired_tasks), limit),
             )
             return Activity(
-                [_task_info(now, i, self._tasks[i]) for i in tasks],
+                [_task_info(now, i, self._tasks[i], error_chars) for i in tasks],
                 # Leases that ended before a restart have no usable times.
                 [a for a in attempts if a.outcome is Outcome.RUNNING or a.started_ago is not None],
             )

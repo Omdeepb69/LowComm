@@ -36,7 +36,7 @@ from importlib import resources
 from types import TracebackType
 from typing import Self
 
-from lowcomm import __version__
+from lowcomm._version import __version__
 from lowcomm.connector import wire
 from lowcomm.connector.coordinator import (
     Assignment,
@@ -62,12 +62,11 @@ from lowcomm.connector.tls import PIN_PATTERN, PinnedHTTPSHandler
 log = logging.getLogger(__name__)
 
 USER_AGENT = f"lowcomm/{__version__}"
-IDLE_TIMEOUT = 60.0
+DEFAULT_IDLE_TIMEOUT = 60.0
 """Seconds a connection may sit idle (or mid-handshake) before it is closed."""
-OVERVIEW_LIMIT = 300
-"""How many waiting tasks, finished tasks and ended attempts the dashboard gets per room."""
 LINGER_SECONDS = 2.0
 """After rejecting a request, how long to keep reading what the client sends."""
+LOOPBACK = "127.0.0.1"
 
 HTTP_STATUS: dict[str, int] = {
     "bad_request": 400,
@@ -177,10 +176,32 @@ def room_dispatch(registry: RoomRegistry) -> Dispatch:
 
 
 @dataclass(frozen=True)
+class DashboardConfig:
+    refresh_seconds: float = 2.0
+    windows: tuple[float, ...] = (300.0, 900.0, 3600.0)
+    """The time spans to choose from, in seconds. The middle one is shown first."""
+    rows: int = 25
+    """Tasks listed before "Show more"."""
+    history: int = 300
+    """Waiting tasks, finished tasks and ended attempts sent per room."""
+    error_chars: int = 2000
+    """Longer error text is cut to this."""
+
+    def __post_init__(self) -> None:
+        if self.refresh_seconds <= 0 or min(self.rows, self.history, self.error_chars) < 1:
+            raise ValueError("the dashboard's refresh, rows, history and error_chars must be > 0")
+        if not self.windows or min(self.windows) <= 0:
+            raise ValueError("the dashboard needs at least one time window, in seconds")
+
+
+@dataclass(frozen=True)
 class Admin:
     registry: RoomRegistry
-    tls_pin: str | None
+    tls_pin: str | None = None
     """Fingerprint of the room server's self-signed certificate, if it has one."""
+    room_url: str | None = None
+    """Where the room server listens, as seen from this machine."""
+    dashboard: DashboardConfig = field(default_factory=DashboardConfig)
     started_at: float = field(default_factory=time.monotonic)
 
 
@@ -232,22 +253,37 @@ def _pool(a: Admin, m: wire.Meta, _: bytes) -> Response:
 
 def _overview(a: Admin, m: wire.Meta, _: bytes) -> Response:
     """Everything the dashboard shows: ``pool`` plus recent tasks and attempts."""
+    shown = a.dashboard
     rooms = [
         _room_state(info, c)
-        | asdict(c.activity(OVERVIEW_LIMIT))
+        | asdict(c.activity(shown.history, shown.error_chars))
         | {
-            "limit": OVERVIEW_LIMIT,
+            "limit": shown.history,
             "max_attempts": c.config.max_attempts,
             "journal_bytes": c.journal_bytes(),
         }
         for info, c in _open_rooms(a)
     ]
     uptime = time.monotonic() - a.started_at
-    return {"version": __version__, "uptime_seconds": uptime, "rooms": rooms}, b""
+    view = {
+        "refresh_seconds": shown.refresh_seconds,
+        "windows": sorted(set(shown.windows)),
+        "rows": shown.rows,
+    }
+    return {
+        "version": __version__,
+        "uptime_seconds": uptime,
+        "dashboard": view,
+        "rooms": rooms,
+    }, b""
 
 
 def _tls_pin(a: Admin, m: wire.Meta, _: bytes) -> Response:
     return {"pin": a.tls_pin}, b""
+
+
+def _room_url(a: Admin, m: wire.Meta, _: bytes) -> Response:
+    return {"url": a.room_url}, b""
 
 
 ADMIN_RPCS: dict[str, Callable[[Admin, wire.Meta, bytes], Response]] = {
@@ -255,6 +291,7 @@ ADMIN_RPCS: dict[str, Callable[[Admin, wire.Meta, bytes], Response]] = {
     "close_room": _close_room,
     "list_rooms": _list_rooms,
     "tls_pin": _tls_pin,
+    "room_url": _room_url,
     "pool": _pool,
     "overview": _overview,
 }
@@ -290,7 +327,11 @@ class _Server(ThreadingHTTPServer):
         tls: ssl.SSLContext | None,
         page: bytes | None,
         loopback_only: bool,
+        idle_timeout: float,
     ) -> None:
+        if ":" in address[0]:
+            self.address_family = socket.AF_INET6
+        self.idle_timeout = idle_timeout
         super().__init__(address, _Handler)
         self.dispatch = dispatch
         self.max_body = max_body
@@ -306,7 +347,7 @@ class _Server(ThreadingHTTPServer):
         # accept() instead, one client that connects and sends nothing would
         # stall every other client.
         try:
-            request.settimeout(IDLE_TIMEOUT)
+            request.settimeout(self.idle_timeout)
             conn = self.tls.wrap_socket(request, server_side=True)
         except OSError as e:
             log.debug("TLS handshake with %s failed: %s", client_address, e)
@@ -326,7 +367,10 @@ def _error_frame(code: str, message: str) -> bytes:
 class _Handler(BaseHTTPRequestHandler):
     server: _Server
     protocol_version = "HTTP/1.1"
-    timeout = IDLE_TIMEOUT
+
+    def setup(self) -> None:
+        super().setup()
+        self.connection.settimeout(self.server.idle_timeout)
 
     def do_POST(self) -> None:
         try:
@@ -453,17 +497,20 @@ class RpcServer:
         tls: ssl.SSLContext | None = None,
         page: bytes | None = None,
         loopback_only: bool = False,
+        idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
     ) -> None:
         """``page`` is served at ``GET /``. ``loopback_only`` refuses requests
         whose Host header isn't a loopback address."""
-        self._httpd = _Server((host, port), dispatch, max_body_bytes, tls, page, loopback_only)
+        self._httpd = _Server(
+            (host, port), dispatch, max_body_bytes, tls, page, loopback_only, idle_timeout
+        )
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
 
     @property
     def url(self) -> str:
         host, port = self._httpd.server_address[:2]
         scheme = "http" if self._httpd.tls is None else "https"
-        return f"{scheme}://{host!s}:{port}"
+        return f"{scheme}://{url_host(str(host))}:{port}"
 
     def __enter__(self) -> Self:
         self._thread.start()
@@ -484,13 +531,20 @@ def room_server(
     port: int,
     max_body_bytes: int,
     tls: ssl.SSLContext | None = None,
+    idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
 ) -> RpcServer:
     return RpcServer(
-        room_dispatch(registry), host=host, port=port, max_body_bytes=max_body_bytes, tls=tls
+        room_dispatch(registry),
+        host=host,
+        port=port,
+        max_body_bytes=max_body_bytes,
+        tls=tls,
+        idle_timeout=idle_timeout,
     )
 
 
-ADMIN_MAX_BODY = 1 << 16  # admin calls carry a few small fields
+ADMIN_MAX_REQUEST = 1 << 16  # admin calls carry a few small fields
+ADMIN_MAX_REPLY = 64 << 20  # but a reply describes every node of every room
 DASHBOARD = resources.files("lowcomm.connector").joinpath("dashboard.html").read_bytes()
 PAGE_HEADERS = {
     # The page loads nothing from anywhere and talks only to this server.
@@ -506,15 +560,29 @@ PAGE_HEADERS = {
 
 
 def admin_server(
-    registry: RoomRegistry, *, admin_key: str, port: int, tls_pin: str | None = None
+    registry: RoomRegistry,
+    *,
+    admin_key: str,
+    port: int,
+    host: str = LOOPBACK,
+    tls_pin: str | None = None,
+    room_url: str | None = None,
+    dashboard: DashboardConfig | None = None,
+    idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
 ) -> RpcServer:
+    """``host`` may be any loopback address, and nothing else: whoever reaches this
+    server with the key controls every room."""
+    if not is_loopback(host):
+        raise ValueError(f"the admin server only listens on loopback, not {host}")
+    admin = Admin(registry, tls_pin, room_url, dashboard or DashboardConfig())
     return RpcServer(
-        admin_dispatch(Admin(registry, tls_pin), admin_key),
-        host="127.0.0.1",
+        admin_dispatch(admin, admin_key),
+        host=host,
         port=port,
-        max_body_bytes=ADMIN_MAX_BODY,
+        max_body_bytes=ADMIN_MAX_REQUEST,
         page=DASHBOARD,
         loopback_only=True,
+        idle_timeout=idle_timeout,
     )
 
 
@@ -524,6 +592,10 @@ def admin_server(
 class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args: object, **kwargs: object) -> None:
         return None  # urllib then raises HTTPError with the 3xx status
+
+
+def url_host(host: str) -> str:
+    return f"[{host}]" if ":" in host else host
 
 
 def is_loopback(host: str) -> bool:
@@ -722,7 +794,7 @@ class HttpAdminClient(_HttpClient):
         host = urllib.parse.urlsplit(url).hostname
         if host is None or not is_loopback(host):
             raise ValueError("the admin server is only reachable on loopback")
-        super().__init__(url, key=key, timeout=timeout, max_body_bytes=ADMIN_MAX_BODY)
+        super().__init__(url, key=key, timeout=timeout, max_body_bytes=ADMIN_MAX_REPLY)
 
     def create_room(self, name: str) -> NewRoom:
         meta, _ = self._call("create_room", {"name": name})
@@ -744,6 +816,11 @@ class HttpAdminClient(_HttpClient):
         if not (pin is None or (isinstance(pin, str) and PIN_PATTERN.fullmatch(pin))):
             raise BadRequest("malformed tls_pin response")
         return pin
+
+    def room_url(self) -> str | None:
+        """Where the room server listens, as seen from this machine."""
+        meta, _ = self._call("room_url", {})
+        return None if meta.get("url") is None else wire.get_str(meta, "url")
 
     def pool(self) -> list[tuple[RoomInfo, list[NodeInfo]]]:
         """Every room with its live nodes."""
